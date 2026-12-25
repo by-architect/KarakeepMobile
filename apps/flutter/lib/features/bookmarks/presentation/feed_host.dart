@@ -1,8 +1,36 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../domain/duplicate_links.dart';
 import '../domain/entities/bookmark.dart';
+import '../domain/repositories/bookmarks_repository.dart';
 import 'viewmodels/home_feed_view_model.dart';
 import 'viewmodels/search_view_model.dart';
+
+/// Shared by the list feed and searches within it. Skip whole pages of
+/// repeats so a page with no new cards never strands the next result.
+Future<BookmarkPage> visiblePage({
+  required Future<BookmarkPage> Function(String? cursor) fetch,
+  required bool Function(String id) isBeingDeleted,
+  required bool Function() current,
+  required bool preventDuplicates,
+  List<Bookmark> previous = const [],
+  String? cursor,
+}) async {
+  final cursors = <String?>{};
+  while (cursors.add(cursor)) {
+    final page = await fetch(cursor);
+    if (!current()) return const BookmarkPage(bookmarks: []);
+    final visible = page.bookmarks.where((b) => !isBeingDeleted(b.id));
+    final items = preventDuplicates
+        ? uniqueLinks(visible, previous: previous)
+        : visible.toList();
+    cursor = page.nextCursor;
+    if (items.isNotEmpty || cursor == null) {
+      return BookmarkPage(bookmarks: items, nextCursor: cursor);
+    }
+  }
+  return const BookmarkPage(bookmarks: []);
+}
 
 /// A screen's list of bookmarks that other parts of the app (the viewer,
 /// swipe actions, sheets) can change. Home and search both are one; this
@@ -23,6 +51,9 @@ mixin BookmarkFeedHost {
   /// Called after [bookmarkId] left list [listId]; feeds showing that list
   /// drop it.
   void removedFromList(String listId, String bookmarkId) {}
+
+  /// A category may need to recheck membership in the remaining sources.
+  void removedTag(String tagId, Bookmark bookmark) {}
 
   int indexOf(String id) => items.indexWhere((b) => b.id == id);
 

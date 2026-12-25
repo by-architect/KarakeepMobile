@@ -24,9 +24,13 @@ void main() {
   late InMemorySettings settings;
   late FakeCacheCleaner cleaner;
 
-  Future<void> pumpSignedIn(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1179, 2556);
-    tester.view.devicePixelRatio = 3;
+  Future<void> pumpSignedIn(
+    WidgetTester tester, {
+    Size size = const Size(1179, 2556),
+    double pixelRatio = 3,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = pixelRatio;
     addTearDown(tester.view.reset);
     final auth = FakeAuthRepository()
       ..stored = const Session(
@@ -55,6 +59,11 @@ void main() {
     await tester.tap(find.byTooltip('Lists'));
     await tester.pumpAndSettle();
   }
+
+  Finder menuItem(String label) => find.ancestor(
+    of: find.text(label),
+    matching: find.bySubtype<CheckedPopupMenuItem<Object?>>(),
+  );
 
   setUp(() {
     bookmarks = FakeBookmarksRepository(
@@ -106,13 +115,96 @@ void main() {
     expect(prefs.scopes.values.single, isA<ListScope>());
   });
 
+  testWidgets('list filter toggles duplicate protection for just this list', (
+    tester,
+  ) async {
+    const account = 'https://keep.example.com|u1';
+    prefs.scopes[account] = const ListScope(
+      id: 'L1',
+      name: 'Reading',
+      icon: '📚',
+    );
+    bookmarks.items['list:L1'] = [
+      link('one'),
+      link('copy', url: 'https://example.com/one'),
+      link('tagged', url: 'https://example.com/one', tags: const [
+        BookmarkTag(id: 'T1', name: 'flutter'),
+      ]),
+    ];
+    await pumpSignedIn(tester, size: const Size(720, 1604), pixelRatio: 2);
+    expect(find.text('Article one'), findsOneWidget);
+    expect(find.text('Article copy'), findsNothing);
+    expect(find.text('Article tagged'), findsOneWidget);
+    await tester.tap(find.byTooltip('Filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(menuItem('Prevent duplicate links'));
+    await tester.pumpAndSettle();
+    expect(find.text('Article copy'), findsOneWidget);
+    expect(prefs.preventDuplicates(account, 'L1'), isFalse);
+    expect(prefs.preventDuplicates(account, 'L2'), isTrue);
+    await tester.tap(find.byTooltip('Filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(menuItem('Prevent duplicate links'));
+    await tester.pumpAndSettle();
+    expect(find.text('Article copy'), findsNothing);
+    expect(find.text('Article tagged'), findsOneWidget);
+    expect(prefs.preventDuplicates(account, 'L1'), isTrue);
+  });
+
+  testWidgets(
+    'a category combines lists and tags once, supports edits and deletes safely',
+    (tester) async {
+      bookmarks.items['tag:T1'] = [link('r1'), link('t1')];
+      await pumpSignedIn(tester, size: const Size(720, 1604), pixelRatio: 2);
+      await openDrawer(tester);
+      await tester.tap(find.text('Add category'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Weekend');
+      await tester.tap(find.text('Create category'));
+      await tester.pumpAndSettle();
+      expect(find.text('Choose at least one list or tag.'), findsOneWidget);
+      await tester.tap(find.text('📚  Reading'));
+      await tester.tap(find.text('#flutter'));
+      await tester.tap(find.text('Create category'));
+      await tester.pumpAndSettle();
+      expect(find.text('Weekend'), findsOneWidget);
+      expect(find.text('Article r1'), findsOneWidget);
+      expect(find.text('Article t1'), findsOneWidget);
+      expect(find.text('Article r2'), findsNothing);
+      expect(find.text('Article p1'), findsNothing);
+
+      await openDrawer(tester);
+      await tester.tap(find.byTooltip('Edit Weekend'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Dev');
+      await tester.tap(find.text('📚  Reading'));
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dev'), findsOneWidget);
+      expect(prefs.savedCategories.values.single.single.lists, isEmpty);
+
+      await openDrawer(tester);
+      await tester.tap(find.byTooltip('Edit Dev'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Delete category'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dev'), findsNothing);
+      expect(prefs.scopes.values.single, const AllScope());
+      expect(bookmarks.deletedLists, isEmpty);
+      expect(bookmarks.deletedTags, isEmpty);
+      expect(bookmarks.deleted, isEmpty);
+    },
+  );
+
   testWidgets('show archived is a remembered filter', (tester) async {
     await pumpSignedIn(tester);
     expect(find.text('Article b'), findsNothing);
 
     await tester.tap(find.byTooltip('Filter'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Show archived'));
+    await tester.tap(menuItem('Show archived'));
     await tester.pumpAndSettle();
 
     expect(find.text('Article b'), findsOneWidget);
@@ -127,7 +219,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Sort'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Reverse order'));
+    await tester.tap(menuItem('Reverse order'));
     await tester.pumpAndSettle();
 
     expect(top('Article c'), lessThan(top('Article a')));
@@ -210,6 +302,54 @@ void main() {
       expect(find.text('Saved'), findsOneWidget);
     });
 
+    testWidgets('trying to save a duplicate gives feedback without a write', (
+      tester,
+    ) async {
+      prefs.scopes['https://keep.example.com|u1'] = const ListScope(
+        id: 'L1',
+        name: 'Reading',
+        icon: '📚',
+      );
+      await pumpSignedIn(tester);
+      await add(tester, 'Add link');
+      await tester.enterText(find.byType(TextField), 'example.com/r1');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('This list already has this link with the same tags.'),
+        findsOneWidget,
+      );
+      expect(bookmarks.created, isEmpty);
+      expect(bookmarks.listMembership, isEmpty);
+    });
+
+    testWidgets('a category lets you choose one destination for a new bookmark',
+        (tester) async {
+      prefs.scopes['https://keep.example.com|u1'] = const CategoryScope(
+        id: 'C1',
+        name: 'Weekend',
+        lists: {'L1': 'Reading'},
+        tags: {'T1': 'flutter'},
+      );
+      await pumpSignedIn(tester);
+      await tester.tap(find.byTooltip('Add'));
+      await tester.pumpAndSettle();
+      expect(find.text('#flutter'), findsOneWidget);
+      expect(find.text('#rust'), findsNothing);
+      expect(find.textContaining('Recipes'), findsNothing);
+      await tester.tap(find.text('📚  Reading'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add text'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'One destination');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      final note = bookmarks.created.single;
+      expect(bookmarks.listMembership[note.id], {'L1'});
+      expect(note.tags, isEmpty);
+      expect(find.text('One destination'), findsOneWidget);
+    });
+
     testWidgets('a note added inside a list goes into that list',
         (tester) async {
       prefs.scopes['https://keep.example.com|u1'] =
@@ -256,7 +396,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Sort'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Title'));
+    await tester.tap(menuItem('Title'));
     await tester.pumpAndSettle();
     expect(top('apple'), lessThan(top('Zebra')));
     expect(prefs.sort, const FeedSort(field: SortField.title));
@@ -287,14 +427,45 @@ void main() {
     expect(find.text('Article t2'), findsNothing); // archived hidden
   });
 
+  testWidgets('a restored category searches across its lists and tags', (
+    tester,
+  ) async {
+    const account = 'https://keep.example.com|u1';
+    const category = CategoryScope(
+      id: 'C1',
+      name: 'Weekend',
+      lists: {'L1': 'Reading'},
+      tags: {'T1': 'flutter'},
+    );
+    await prefs.setCategories(account, [category]);
+    await prefs.setLastScope(account, category);
+    bookmarks.searchResults['article (list:Reading or #flutter) -is:archived'] = [
+      link('r1'),
+      link('t1'),
+    ];
+    await pumpSignedIn(tester, size: const Size(720, 1604), pixelRatio: 2);
+    expect(find.text('Weekend'), findsOneWidget);
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    expect(find.text('In Weekend'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'article');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('Article r1'), findsOneWidget);
+    expect(find.text('Article t1'), findsOneWidget);
+    expect(find.text('Article p1'), findsNothing);
+  });
+
   testWidgets('search starts inside the open list', (tester) async {
     prefs.scopes['https://keep.example.com|u1'] =
         const ListScope(id: 'L1', name: 'Reading', icon: '📚');
     bookmarks.searchResults['dart list:Reading -is:archived'] = [
       link('s1', title: 'Found it'),
+      link('copy', title: 'Hidden repeat', url: 'https://example.com/s1'),
     ];
     bookmarks.searchResults['dart -is:archived'] = [
       link('s2', title: 'Found everywhere'),
+      link('copy', title: 'Visible repeat', url: 'https://example.com/s2'),
     ];
     await pumpSignedIn(tester);
 
@@ -306,11 +477,13 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400)); // debounce
     await tester.pumpAndSettle();
     expect(find.text('Found it'), findsOneWidget);
+    expect(find.text('Hidden repeat'), findsNothing);
 
     // Remove the scope chip: search everywhere.
     await tester.tap(find.byTooltip('Search everywhere'));
     await tester.pumpAndSettle();
     expect(find.text('Found everywhere'), findsOneWidget);
+    expect(find.text('Visible repeat'), findsOneWidget);
   });
 
   testWidgets('settings drive the feed filter and are saved', (tester) async {

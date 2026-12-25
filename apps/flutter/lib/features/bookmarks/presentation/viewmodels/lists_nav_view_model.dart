@@ -30,10 +30,84 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
 
   @override
   ListsNavState build() {
-    final cached =
-        ref.watch(homePreferencesProvider).cachedCounts(ref.watch(accountKeyProvider));
+    final prefs = ref.watch(homePreferencesProvider);
+    final account = ref.watch(accountKeyProvider);
     Future.microtask(refresh);
-    return ListsNavState(counts: cached);
+    return ListsNavState(
+      counts: prefs.cachedCounts(account),
+      categories: prefs.categories(account),
+    );
+  }
+
+  Future<CategoryScope> saveCategory({
+    String? id,
+    required String name,
+    required Set<String> listIds,
+    required Set<String> tagIds,
+  }) async {
+    final title = name.trim();
+    if (title.isEmpty) throw const UnknownFailure('Give the category a name.');
+    if (state.categories.any(
+      (c) => c.id != id && c.name.toLowerCase() == title.toLowerCase(),
+    )) {
+      throw const UnknownFailure('A category with this name already exists.');
+    }
+    final category = CategoryScope(
+      id: id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+      name: title,
+      lists: {
+        for (final entry in state.lists)
+          if (listIds.contains(entry.list.id)) entry.list.id: entry.list.name,
+      },
+      tags: {
+        for (final tag in state.tags)
+          if (tagIds.contains(tag.id)) tag.id: tag.name,
+      },
+    );
+    if (category.isEmpty) {
+      throw const UnknownFailure('Choose at least one list or tag.');
+    }
+    await _setCategories(
+      [
+        for (final c in state.categories)
+          if (c.id != id) c,
+        category,
+      ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
+    );
+    return category;
+  }
+
+  Future<void> deleteCategory(CategoryScope category) =>
+      _setCategories(state.categories.where((c) => c != category).toList());
+
+  Future<void> _setCategories(List<CategoryScope> categories) async {
+    try {
+      await ref
+          .read(homePreferencesProvider)
+          .setCategories(ref.read(accountKeyProvider), categories);
+      if (ref.mounted) state = state.copyWith(categories: categories);
+    } on Exception {
+      throw const UnknownFailure('Couldn’t save categories on this device.');
+    }
+  }
+
+  /// A list or tag can belong to several categories. Keep empty categories
+  /// editable when their last source goes away.
+  Future<void> _removeSource({String? listId, String? tagId}) async {
+    if (!state.categories.any(
+      (c) => c.lists.containsKey(listId) || c.tags.containsKey(tagId),
+    )) {
+      return;
+    }
+    await _setCategories([
+      for (final c in state.categories)
+        CategoryScope(
+          id: c.id,
+          name: c.name,
+          lists: {...c.lists}..remove(listId),
+          tags: {...c.tags}..remove(tagId),
+        ),
+    ]);
   }
 
   Future<void> loadTags() async {
@@ -107,6 +181,7 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
       ]),
     );
     unawaited(refresh());
+    await _removeSource(listId: list.id);
   }
 
   /// Deletes a tag everywhere; the bookmarks that had it stay. Throws
@@ -121,6 +196,7 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
       ],
     );
     unawaited(loadTags());
+    await _removeSource(tagId: tag.id);
   }
 
   /// Something changed on the server (archive, delete, list membership…):

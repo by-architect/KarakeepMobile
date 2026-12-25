@@ -17,11 +17,20 @@ String buildSearchQuery(
       ArchivedScope() => 'is:archived',
       ListScope(:final name) => 'list:${_quote(name)}',
       TagScope(:final name) => '#${_quote(name)}',
+      CategoryScope() => _categoryFilter(within),
       AllScope() || null => null,
     },
     if (!includeArchived && within is! ArchivedScope) '-is:archived',
   ];
   return parts.join(' ');
+}
+
+String _categoryFilter(CategoryScope category) {
+  final sources = [
+    for (final name in category.lists.values) 'list:${_quote(name)}',
+    for (final name in category.tags.values) '#${_quote(name)}',
+  ];
+  return '(${sources.join(' or ')})';
 }
 
 /// Quotes values with spaces or specials. The parser has no escape for `"`,

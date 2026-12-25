@@ -28,6 +28,59 @@ Future<void> showAddBookmarkSheet(
   WidgetRef ref, {
   required BookmarkScope scope,
 }) async {
+  // A category can cover unrelated lists. Let the user choose one real
+  // destination, so saving never silently changes several lists or tags.
+  if (scope is CategoryScope) {
+    final category = scope;
+    final nav = ref.read(listsNavViewModelProvider);
+    final destinations = <BookmarkScope>[
+      for (final entry in nav.lists)
+        if (category.lists.containsKey(entry.list.id) &&
+            entry.list.kind == ListKind.manual)
+          ListScope(
+            id: entry.list.id,
+            name: entry.list.name,
+            icon: entry.list.icon,
+          ),
+      for (final tag in nav.tags)
+        if (category.tags.containsKey(tag.id))
+          TagScope(id: tag.id, name: tag.name),
+    ];
+    if (destinations.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Choose a category with a manual list or tag to add a bookmark.',
+          ),
+        ),
+      );
+      return;
+    }
+    final target = await showModalBottomSheet<BookmarkScope>(
+      context: context,
+      backgroundColor: AppColors.card,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('Save to')),
+            for (final destination in destinations)
+              ListTile(
+                title: Text(switch (destination) {
+                  ListScope(:final icon, :final name) => '$icon  $name',
+                  TagScope(:final name) => '#$name',
+                  _ => '',
+                }),
+                onTap: () => Navigator.pop(context, destination),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (target == null || !context.mounted) return;
+    scope = target;
+  }
+  final destination = scope;
   final choice = await showModalBottomSheet<_Kind>(
     context: context,
     useSafeArea: true,
@@ -54,10 +107,10 @@ Future<void> showAddBookmarkSheet(
   if (choice == null || !context.mounted) return;
 
   Future<Bookmark> Function(BookmarksRepository repo)? make;
+  String? url;
   switch (choice) {
     case _Kind.link:
-      final url = await _askLink(context);
-      if (url != null) make = (repo) => repo.createLink(url);
+      url = await _askLink(context);
     case _Kind.note:
       final text = await _askNote(context);
       if (text != null) make = (repo) => repo.createNote(text);
@@ -67,7 +120,7 @@ Future<void> showAddBookmarkSheet(
         make = (repo) => repo.createImage(file.path, file.name);
       }
   }
-  if (make == null || !context.mounted) return;
+  if ((make == null && url == null) || !context.mounted) return;
 
   final messenger = ScaffoldMessenger.of(context);
   messenger
@@ -77,17 +130,22 @@ Future<void> showAddBookmarkSheet(
         content: Text(choice == _Kind.image ? 'Uploading…' : 'Saving…'),
       ),
     );
-  final manualList = scope is ListScope &&
+  final manualList =
+      destination is ListScope &&
       ref
           .read(listsNavViewModelProvider)
           .lists
-          .any((e) => e.list.id == scope.id && e.list.kind == ListKind.manual);
+          .any(
+            (e) =>
+                e.list.id == destination.id && e.list.kind == ListKind.manual,
+          );
   try {
-    await ref.read(bookmarkActionsProvider).create(
-          make,
-          scope: scope,
-          manualList: manualList,
-        );
+    final actions = ref.read(bookmarkActionsProvider);
+    if (url != null) {
+      await actions.createLink(url, scope: scope, manualList: manualList);
+    } else {
+      await actions.create(make!, scope: scope, manualList: manualList);
+    }
     if (context.mounted) {
       await ref.read(homeFeedViewModelProvider.notifier).refresh();
     }

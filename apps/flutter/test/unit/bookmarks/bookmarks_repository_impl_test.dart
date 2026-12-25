@@ -113,6 +113,112 @@ void main() {
   });
 
   group('getBookmarks', () {
+    test(
+      'category pages merge by date and ID and share the next cursor',
+      () async {
+        final r = repo({
+          'GET /api/trpc/bookmarks.getBookmarks': (o) {
+            final input =
+                jsonDecode(o.uri.queryParameters['input']!)['json'] as Map;
+            expect(input['archived'], isFalse);
+            expect(input['limit'], 31);
+            final list = input['listId'] == 'L1';
+            if (!list) expect(input['tagId'], 'T1');
+            final next = input['cursor'] as Map?;
+            final rows = [
+              for (var n = 33; n > 0; n--)
+                if ((n.isEven == list || n == 29) &&
+                    (next == null || n <= int.parse(next['id'])))
+                  {
+                    ...bookmarkJson('$n'),
+                    'createdAt': DateTime.utc(
+                      2026,
+                      1,
+                      1,
+                      0,
+                      n,
+                    ).toIso8601String(),
+                  },
+            ];
+            return (status: 200, body: trpc({'bookmarks': rows}));
+          },
+        });
+        const category = CategoryScope(
+          id: 'c',
+          name: 'Reading',
+          lists: {'L1': 'Books'},
+          tags: {'T1': 'dart'},
+        );
+        final first = await r.getBookmarks(category, includeArchived: false);
+        expect(first.bookmarks, hasLength(30));
+        expect(jsonDecode(first.nextCursor!)['id'], '3');
+        final last = await r.getBookmarks(
+          category,
+          includeArchived: false,
+          cursor: first.nextCursor,
+        );
+        expect(last.nextCursor, isNull);
+        expect([...first.bookmarks, ...last.bookmarks].map((b) => b.id), [
+          for (var n = 33; n > 0; n--) '$n',
+        ]);
+        expect(adapter.requests, hasLength(4));
+      },
+    );
+
+    test(
+      'a missing source is skipped, ties use descending ID even oldest first',
+      () async {
+        final r = repo({
+          'GET /api/trpc/bookmarks.getBookmarks': (o) {
+            final input =
+                jsonDecode(o.uri.queryParameters['input']!)['json'] as Map;
+            expect(input['sortOrder'], 'asc');
+            expect(input.containsKey('archived'), isFalse);
+            if (input['listId'] != null) return (status: 404, body: 'Gone');
+            return (
+              status: 200,
+              body: trpc({
+                'bookmarks': [
+                  bookmarkJson('a'),
+                  bookmarkJson('b'),
+                  {
+                    ...bookmarkJson('before'),
+                    'createdAt': '2025-02-01T00:00:00Z',
+                  },
+                ],
+              }),
+            );
+          },
+        });
+        const category = CategoryScope(
+          id: 'c',
+          name: 'Reading',
+          lists: {'L1': 'Books'},
+          tags: {'T1': 'dart'},
+        );
+        final page = await r.getBookmarks(
+          category,
+          includeArchived: true,
+          order: SortOrder.oldestFirst,
+        );
+        expect(page.bookmarks.map((b) => b.id), ['before', 'b', 'a']);
+      },
+    );
+
+    test('a normalized URL match cannot block a different fragment', () async {
+      final r = repo({
+        'GET /api/v1/bookmarks/check-url': (_) =>
+            (status: 200, body: {'bookmarkId': 'a'}),
+        'GET /api/v1/bookmarks/a': (_) =>
+            (status: 200, body: bookmarkJson('a')),
+      });
+      expect(await r.findLink('https://www.example.com/a#next'), isNull);
+      expect(
+        (await r.findLink('https://www.example.com/a'))?.tags.single.id,
+        't1',
+      );
+    });
+
     test('all, archived hidden → REST archived=false', () async {
       final r = repo({
         'GET /api/v1/bookmarks': (_) => (

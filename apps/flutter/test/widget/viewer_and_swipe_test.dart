@@ -8,6 +8,7 @@ import 'package:linkstow/features/auth/domain/entities/server_connection.dart';
 import 'package:linkstow/features/auth/domain/entities/session.dart';
 import 'package:linkstow/features/bookmarks/bookmarks_providers.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/bookmark.dart';
+import 'package:linkstow/features/bookmarks/domain/entities/bookmark_list.dart';
 import 'package:linkstow/features/bookmarks/presentation/widgets/bookmark_page_views.dart';
 import 'package:linkstow/features/settings/domain/settings_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -287,6 +288,23 @@ void main() {
         expect(find.text('#tag$i'), findsOneWidget);
       }
     });
+  });
+
+  testWidgets('the list picker explains a duplicate and leaves the row unchecked',
+      (tester) async {
+    bookmarks.lists = const [BookmarkList(id: 'L', name: 'Later', icon: '📋')];
+    bookmarks.items['list:L'] = [link('copy', url: 'https://example.com/a')];
+    await pumpSignedIn(tester);
+    await tester.tap(find.text('Article a'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Lists'));
+    await tester.pumpAndSettle();
+    final row = find.widgetWithText(CheckboxListTile, '📋  Later');
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(tester.widget<CheckboxListTile>(row).value, isFalse);
+    expect(find.textContaining('same tags'), findsOneWidget);
+    expect(bookmarks.listMembership, isEmpty);
   });
 
   testWidgets('the lists sheet makes a new list with the bookmark in it',

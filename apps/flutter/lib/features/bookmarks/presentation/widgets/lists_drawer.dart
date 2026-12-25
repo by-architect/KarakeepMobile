@@ -9,6 +9,7 @@ import '../../domain/entities/bookmark_list.dart';
 import '../../domain/entities/bookmark_scope.dart';
 import '../state/lists_nav_state.dart';
 import '../viewmodels/lists_nav_view_model.dart';
+import 'category_editor.dart';
 import 'create_list_tag.dart';
 import 'delete_list_tag.dart';
 
@@ -37,6 +38,15 @@ class ListsDrawer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(listsNavViewModelProvider);
     final vm = ref.read(listsNavViewModelProvider.notifier);
+
+    Future<void> editCategory([CategoryScope? category]) async {
+      final saved = await showCategoryEditor(
+        context,
+        category: category,
+        onDeleted: onScopeDeleted,
+      );
+      if (context.mounted && saved != null) onSelect(saved);
+    }
 
     Widget scopeRow(
       BookmarkScope scope, {
@@ -136,6 +146,28 @@ class ListsDrawer extends ConsumerWidget {
                       label: 'Archived',
                       totalOnly: true,
                     ),
+                    const _SectionHeader(title: 'CATEGORIES', legend: ''),
+                    for (final category in state.categories)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: scopeRow(
+                              category,
+                              leading: const _RowIcon(
+                                Icons.folder_copy_outlined,
+                              ),
+                              label: category.name,
+                              onLongPress: (_) => editCategory(category),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Edit ${category.name}',
+                            icon: const _RowIcon(Icons.edit_outlined),
+                            onPressed: () => editCategory(category),
+                          ),
+                        ],
+                      ),
+                    _AddRow(label: 'Add category', onTap: editCategory),
                     _SectionHeader(
                       title: 'LISTS',
                       legend: 'unarchived / total',

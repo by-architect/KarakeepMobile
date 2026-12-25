@@ -83,6 +83,9 @@ abstract interface class BookmarksRepository {
   /// Save a web page. Saving one that's already there returns that one.
   Future<Bookmark> createLink(String url);
 
+  /// The exact link Karakeep would re-save, with its current tags.
+  Future<Bookmark?> findLink(String url);
+
   /// Save a note.
   Future<Bookmark> createNote(String text);
 

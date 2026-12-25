@@ -136,6 +136,14 @@ class BookmarksRemoteDataSource {
     return response.data!;
   }
 
+  Future<String?> checkUrl(String url) async {
+    final response = await _dio.get<Map<String, Object?>>(
+      '/api/v1/bookmarks/check-url',
+      queryParameters: {'url': url},
+    );
+    return response.data!['bookmarkId'] as String?;
+  }
+
   /// REST `POST /api/v1/assets` (multipart `file`) → `{assetId, …}`. The
   /// server works out the type from the bytes.
   Future<String> uploadAsset(String path, String fileName) async {

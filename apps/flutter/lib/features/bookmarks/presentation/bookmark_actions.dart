@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/error/failure.dart';
 import '../bookmarks_providers.dart';
+import '../domain/duplicate_links.dart';
 import '../domain/entities/bookmark.dart';
 import '../domain/entities/bookmark_scope.dart';
 import '../domain/repositories/bookmarks_repository.dart';
@@ -92,6 +93,75 @@ class BookmarkActions {
   Future<void> delete(BookmarkFeedHost host, Bookmark b) =>
       commitDelete(host, b, stageDelete(host, b));
 
+  bool _protectsList(String id) => _ref
+      .read(homePreferencesProvider)
+      .preventDuplicates(_ref.read(accountKeyProvider), id);
+
+  /// Avoid re-saving an existing link: Karakeep would unarchive it and
+  /// change its date before we had a chance to check the destination.
+  Future<Bookmark> createLink(
+    String url, {
+    required BookmarkScope scope,
+    required bool manualList,
+  }) async {
+    if (scope is! ListScope || !_protectsList(scope.id)) {
+      return create(
+        (repo) => repo.createLink(url),
+        scope: scope,
+        manualList: manualList,
+      );
+    }
+    final repo = _repo;
+    final existing = await repo.findLink(url);
+    final key = linkKey(url, existing?.tags ?? const []);
+    final saved = await _checkAndSave(repo, scope.id, key, () async {
+      if (!manualList) return repo.createLink(url);
+      final bookmark = existing ?? await repo.createLink(url);
+      await repo.addToList(scope.id, bookmark.id);
+      return bookmark;
+    });
+    _changed();
+    return saved;
+  }
+
+  final _adding = <(String, LinkKey)>{};
+
+  /// Check the whole list, including archived items and pages the user
+  /// hasn't scrolled to. Never delete or merge copies on the server.
+  Future<T> _checkAndSave<T>(
+    BookmarksRepository repo,
+    String listId,
+    LinkKey key,
+    Future<T> Function() save,
+  ) async {
+    final pending = (listId, key);
+    if (!_adding.add(pending)) throw const DuplicateLinkFailure();
+    try {
+      final list = ListScope(id: listId, name: '', icon: '');
+      final seen = <String>{};
+      String? cursor;
+      do {
+        final page = await repo.getBookmarks(
+          list,
+          includeArchived: true,
+          cursor: cursor,
+        );
+        if (page.bookmarks.any(
+          (b) => b.url == key.url && bookmarkLinkKey(b) == key,
+        )) {
+          throw const DuplicateLinkFailure();
+        }
+        cursor = page.nextCursor;
+        if (cursor != null && !seen.add(cursor)) {
+          throw const UnknownFailure('Couldn’t check the rest of the list.');
+        }
+      } while (cursor != null);
+      return await save();
+    } finally {
+      _adding.remove(pending);
+    }
+  }
+
   /// Saves a new bookmark with [make] and puts it where it was added from:
   /// into the open list ([manualList] — smart lists fill themselves), under
   /// the open tag, or among favorites.
@@ -103,7 +173,7 @@ class BookmarkActions {
     var b = await make(_repo);
     switch (scope) {
       case ListScope(:final id) when manualList:
-        await _repo.addToList(id, b.id);
+        await _addBookmark(id, b);
       case TagScope(:final name):
         await _repo.attachTag(b.id, name);
       case FavouritesScope():
@@ -118,6 +188,17 @@ class BookmarkActions {
 
   Future<Set<String>> listIdsOf(Bookmark b) => _repo.listIdsOf(b.id);
 
+  Future<void> _addBookmark(String listId, Bookmark b) async {
+    final repo = _repo;
+    final key = bookmarkLinkKey(b);
+    Future<void> add() => repo.addToList(listId, b.id);
+    if (key != null && _protectsList(listId)) {
+      await _checkAndSave(repo, listId, key, add);
+    } else {
+      await add();
+    }
+  }
+
   Future<void> setInList(
     BookmarkFeedHost host,
     Bookmark b,
@@ -125,7 +206,7 @@ class BookmarkActions {
     required bool member,
   }) async {
     if (member) {
-      await _repo.addToList(listId, b.id);
+      await _addBookmark(listId, b);
     } else {
       await _repo.removeFromList(listId, b.id);
       host.removedFromList(listId, b.id);
@@ -149,7 +230,9 @@ class BookmarkActions {
     BookmarkTag tag,
   ) async {
     await _repo.detachTag(b.id, tag.id);
-    return _refresh(host, b.id);
+    final fresh = await _refresh(host, b.id);
+    if (host.isActive) host.removedTag(tag.id, fresh);
+    return fresh;
   }
 
   Future<Bookmark> _refresh(BookmarkFeedHost host, String id) async {

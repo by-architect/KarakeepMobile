@@ -79,6 +79,7 @@ class _ListsSheet extends ConsumerStatefulWidget {
 class _ListsSheetState extends ConsumerState<_ListsSheet> {
   Set<String>? _member;
   final _busy = <String>{};
+  final _listErrors = <String, String>{};
   String? _error;
 
   BookmarkActions get _actions => ref.read(bookmarkActionsProvider);
@@ -101,6 +102,7 @@ class _ListsSheetState extends ConsumerState<_ListsSheet> {
   Future<void> _toggle(String listId, bool member) async {
     setState(() {
       _busy.add(listId);
+      _listErrors.remove(listId);
       member ? _member!.add(listId) : _member!.remove(listId);
     });
     try {
@@ -112,8 +114,11 @@ class _ListsSheetState extends ConsumerState<_ListsSheet> {
       );
     } on Failure catch (f) {
       if (!mounted) return;
-      setState(() => member ? _member!.remove(listId) : _member!.add(listId));
-      showFailure(context, f);
+      setState(() {
+        member ? _member!.remove(listId) : _member!.add(listId);
+        // A snackbar would be behind the open sheet.
+        _listErrors[listId] = f.message;
+      });
     } finally {
       if (mounted) setState(() => _busy.remove(listId));
     }
@@ -177,13 +182,18 @@ class _ListsSheetState extends ConsumerState<_ListsSheet> {
     final list = entry.list;
     final smart = list.kind == ListKind.smart;
     final busy = _busy.contains(list.id);
+    final error = _listErrors[list.id];
     return CheckboxListTile(
       contentPadding: EdgeInsets.only(left: 16.0 + entry.depth * 18, right: 8),
       value: member.contains(list.id),
       onChanged: smart || busy ? null : (v) => _toggle(list.id, v ?? false),
       activeColor: AppColors.primary,
       title: Text('${list.icon}  ${list.name}'),
-      subtitle: smart ? const Text('Smart list — fills itself') : null,
+      subtitle: switch (error) {
+        String() => Text(error, style: const TextStyle(color: AppColors.destructive)),
+        null when smart => const Text('Smart list — fills itself'),
+        null => null,
+      },
     );
   }
 }

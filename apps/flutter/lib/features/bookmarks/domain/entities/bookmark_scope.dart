@@ -81,3 +81,25 @@ final class TagScope extends BookmarkScope {
   @override
   String get key => '$prefix$id';
 }
+
+/// A device-local union of lists and tags. Membership uses server IDs.
+/// Names are for Karakeep's search language, which only accepts names.
+final class CategoryScope extends BookmarkScope {
+  const CategoryScope({
+    required this.id,
+    required this.name,
+    required this.lists,
+    required this.tags,
+  });
+
+  static const prefix = 'category:';
+  final String id;
+  final String name;
+  final Map<String, String> lists;
+  final Map<String, String> tags;
+
+  @override
+  String get key => '$prefix$id';
+
+  bool get isEmpty => lists.isEmpty && tags.isEmpty;
+}

@@ -7,6 +7,19 @@ void main() {
     expect(buildSearchQuery('  rust async  '), 'rust async');
   });
 
+  test('category search groups all sources before applying other filters', () {
+    const category = CategoryScope(
+      id: 'c',
+      name: 'Learning',
+      lists: {'1': 'Read later', '2': 'New'},
+      tags: {'3': 'dart'},
+    );
+    expect(
+      buildSearchQuery('test', within: category, includeArchived: false),
+      'test (list:"Read later" or list:New or #dart) -is:archived',
+    );
+  });
+
   test('scopes become qualifiers', () {
     expect(buildSearchQuery('x', within: const FavouritesScope()), 'x is:fav');
     expect(

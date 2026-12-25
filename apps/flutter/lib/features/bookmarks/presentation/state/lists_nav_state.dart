@@ -1,4 +1,5 @@
 import '../../domain/entities/bookmark_list.dart';
+import '../../domain/entities/bookmark_scope.dart';
 
 /// A list placed in the tree: children follow their parent, indented.
 class ListEntry {
@@ -13,6 +14,7 @@ enum ListsStatus { loading, ready, error }
 class ListsNavState {
   const ListsNavState({
     this.status = ListsStatus.loading,
+    this.categories = const [],
     this.lists = const [],
     this.tags = const [],
     this.tagsLoaded = false,
@@ -24,6 +26,7 @@ class ListsNavState {
   });
 
   final ListsStatus status;
+  final List<CategoryScope> categories;
   final List<ListEntry> lists;
 
   /// Most used first.
@@ -45,6 +48,7 @@ class ListsNavState {
 
   ListsNavState copyWith({
     ListsStatus? status,
+    List<CategoryScope>? categories,
     List<ListEntry>? lists,
     List<TagSummary>? tags,
     bool? tagsLoaded,
@@ -56,6 +60,7 @@ class ListsNavState {
   }) {
     return ListsNavState(
       status: status ?? this.status,
+      categories: categories ?? this.categories,
       lists: lists ?? this.lists,
       tags: tags ?? this.tags,
       tagsLoaded: tagsLoaded ?? this.tagsLoaded,

@@ -113,6 +113,35 @@ void main() {
 
     tearDown(() => container.dispose());
 
+    test(
+      'editing a category updates its sources without modifying the library',
+      () async {
+        final first = await vm().saveCategory(
+          name: ' News ',
+          listIds: {'L1', 'L2'},
+          tagIds: {'T1'},
+        );
+        expect(first.name, 'News');
+        expect(first.lists.keys, ['L1', 'L2']);
+        expect(first.tags.keys, ['T1']);
+        final changed = await vm().saveCategory(
+          id: first.id,
+          name: 'Reading',
+          listIds: {'L1'},
+          tagIds: {'T2'},
+        );
+        expect(state().categories.single.name, 'Reading');
+        expect(changed.key, first.key);
+        await vm().deleteTag(state().tags.last);
+        expect(state().categories.single.tags, isEmpty);
+        expect(state().categories.single.lists.keys, ['L1']);
+        await vm().deleteCategory(changed);
+        expect(state().categories, isEmpty);
+        expect(repo.deletedLists, isEmpty);
+        expect(repo.deletedTags, ['T2']);
+      },
+    );
+
     test('a list: gone at once, lists inside it move to the top', () async {
       await vm().deleteList(state().lists.first.list);
       expect(repo.deletedLists, ['L1']);
