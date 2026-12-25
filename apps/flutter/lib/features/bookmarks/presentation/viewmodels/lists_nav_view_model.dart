@@ -9,6 +9,8 @@ import '../../domain/entities/bookmark_scope.dart';
 import '../../domain/repositories/bookmarks_repository.dart';
 import '../state/lists_nav_state.dart';
 
+typedef RssSubscription = ({BookmarkList? list, String message});
+
 /// The list picker in the drawer: lists as a tree, each with
 /// `unarchived / total`.
 ///
@@ -159,6 +161,58 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
     }
     unawaited(refresh());
     return list;
+  }
+
+  /// Each step is a separate server operation. Once subscribed, a failed
+  /// fetch or list must never make the form resubmit the subscription.
+  Future<RssSubscription> subscribeToFeed({
+    required String name,
+    required String url,
+    required bool createSmartList,
+    required bool importTags,
+  }) async {
+    final title = name.trim();
+    if (createSmartList) {
+      // Karakeep's quoted search values cannot escape a double quote.
+      if (title.contains('"')) {
+        throw const UnknownFailure('Remove double quotes to create a smart list.');
+      }
+      if (state.lists.any((entry) => entry.list.name == title)) {
+        throw const UnknownFailure(
+          'A list already uses this name. Rename the feed or turn off the smart list.',
+        );
+      }
+    }
+    final repo = _repo;
+    final id = await repo.createRssFeed(
+      name: title,
+      url: url,
+      importTags: importTags,
+    );
+    final messages = ['Feed added.'];
+    try {
+      await repo.fetchRssFeed(id);
+    } on Failure {
+      messages.add('The first import will wait for the next scheduled check.');
+    }
+    BookmarkList? list;
+    if (createSmartList && ref.mounted) {
+      try {
+        list = await createList(
+          name: title,
+          icon: '📡',
+          kind: ListKind.smart,
+          query: 'feed:"$title"',
+        );
+      } on Failure {
+        messages.add('Couldn’t create the smart list.');
+      }
+    }
+    markStale();
+    if (messages.length == 1) {
+      messages.add('New posts will appear after Karakeep imports them.');
+    }
+    return (list: list, message: messages.join(' '));
   }
 
   /// Creates a tag (with no bookmarks yet) and reloads tags.

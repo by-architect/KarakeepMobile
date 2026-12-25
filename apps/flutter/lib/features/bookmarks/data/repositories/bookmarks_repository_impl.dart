@@ -208,6 +208,34 @@ class BookmarksRepositoryImpl implements BookmarksRepository {
       });
 
   @override
+  Future<String> createRssFeed({
+    required String name,
+    required String url,
+    required bool importTags,
+  }) => _write(() async {
+    // Karakeep allows duplicate subscriptions. A second feed with the same
+    // name would also silently join the first feed's smart list.
+    final feeds = await _remote.getRssFeeds();
+    final address = Uri.parse(url.trim()).removeFragment();
+    for (final feed in feeds.cast<Map<String, Object?>>()) {
+      if (Uri.tryParse(feed['url']! as String)?.removeFragment() == address) {
+        throw const UnknownFailure('You already subscribe to this feed.');
+      }
+      if (feed['name'] == name.trim()) {
+        throw const UnknownFailure('Another feed already uses this name.');
+      }
+    }
+    return _remote.createRssFeed(
+      name: name.trim(),
+      url: url.trim(),
+      importTags: importTags,
+    );
+  });
+
+  @override
+  Future<void> fetchRssFeed(String id) => _write(() => _remote.fetchRssFeed(id));
+
+  @override
   Future<TagSummary> createTag(String name) => _write(() async {
         final json = await _remote.createTag(name.trim());
         return TagSummary(

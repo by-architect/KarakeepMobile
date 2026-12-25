@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linkstow/app.dart';
+import 'package:linkstow/core/error/failure.dart';
 import 'package:linkstow/features/auth/auth_providers.dart';
 import 'package:linkstow/features/auth/domain/entities/server_connection.dart';
 import 'package:linkstow/features/auth/domain/entities/session.dart';
@@ -288,6 +289,128 @@ void main() {
       await tester.tap(find.text(option));
       await tester.pumpAndSettle();
     }
+
+    Future<void> fillFeed(
+      WidgetTester tester, {
+      String name = 'Tech & Science',
+      String url = 'news.example.com/rss',
+    }) async {
+      await tester.enterText(find.byType(TextField).first, name);
+      await tester.enterText(find.byType(TextField).last, url);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> subscribe(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Subscribe'));
+      await tester.tap(find.text('Subscribe'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Add RSS feed offers a working smart list by default', (
+      tester,
+    ) async {
+      await pumpSignedIn(tester);
+      await add(tester, 'Add RSS feed');
+      await fillFeed(tester);
+      await subscribe(tester);
+      expect(bookmarks.subscriptions.single, (
+        name: 'Tech & Science',
+        url: 'https://news.example.com/rss',
+        importTags: false,
+      ));
+      expect(bookmarks.rssFetches, ['rss-1']);
+      expect(bookmarks.lists.last.kind, ListKind.smart);
+      expect(bookmarks.lastListQuery, 'feed:"Tech & Science"');
+      expect(bookmarks.created, isEmpty);
+      await tester.tap(find.text('Open list'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tech & Science'), findsOneWidget);
+      expect(prefs.scopes.values.single.key, 'list:${bookmarks.lists.last.id}');
+    });
+
+    testWidgets('RSS can import tags without a list in an empty category', (
+      tester,
+    ) async {
+      prefs.scopes['https://keep.example.com|u1'] = const CategoryScope(
+        id: 'C1',
+        name: 'Weekend',
+        lists: {},
+        tags: {},
+      );
+      await pumpSignedIn(tester);
+      await add(tester, 'Add RSS feed');
+      await fillFeed(tester, url: 'https://example.org/feed.atom');
+      await tester.tap(find.text('Create a smart list'));
+      await tester.tap(find.text('Import categories as tags'));
+      await tester.pumpAndSettle();
+      await subscribe(tester);
+      expect(bookmarks.subscriptions.single.importTags, isTrue);
+      expect(bookmarks.lists, hasLength(2));
+      expect(bookmarks.listMembership, isEmpty);
+      expect(bookmarks.created, isEmpty);
+      expect(find.text('Open list'), findsNothing);
+      expect(find.textContaining('Feed added.'), findsOneWidget);
+    });
+
+    testWidgets('RSS rejects invalid values and cancellation saves nothing', (
+      tester,
+    ) async {
+      await pumpSignedIn(tester, size: const Size(960, 1704));
+      await add(tester, 'Add RSS feed');
+      await subscribe(tester);
+      expect(find.text('Give the feed a name.'), findsOneWidget);
+      await fillFeed(tester, url: 'file:///feed.xml');
+      await subscribe(tester);
+      expect(find.textContaining('valid RSS or Atom'), findsOneWidget);
+      await fillFeed(tester, name: 'Tech "Daily"');
+      await subscribe(tester);
+      expect(find.textContaining('Remove double quotes'), findsOneWidget);
+      await fillFeed(tester, name: 'Reading');
+      await subscribe(tester);
+      expect(find.textContaining('A list already uses'), findsOneWidget);
+      await tester.ensureVisible(find.byTooltip('Close'));
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+      expect(bookmarks.subscriptions, isEmpty);
+      expect(bookmarks.rssFetches, isEmpty);
+      expect(bookmarks.lists, hasLength(2));
+    });
+
+    testWidgets('RSS keeps input on error and retries without duplicates', (
+      tester,
+    ) async {
+      await pumpSignedIn(tester);
+      await add(tester, 'Add RSS feed');
+      await fillFeed(tester);
+      bookmarks.failure = const NetworkFailure('Try later');
+      await subscribe(tester);
+      expect(find.text('Try later'), findsOneWidget);
+      expect(find.text('Tech & Science'), findsOneWidget);
+      expect(bookmarks.lists, hasLength(2));
+      expect(bookmarks.rssFetches, isEmpty);
+      bookmarks.failure = null;
+      await subscribe(tester);
+      expect(bookmarks.subscriptions, hasLength(1));
+      expect(bookmarks.lists, hasLength(3));
+    });
+
+    testWidgets('RSS reports partial success without offering to resubscribe', (
+      tester,
+    ) async {
+      await pumpSignedIn(tester);
+      bookmarks.fetchFailure = const NetworkFailure();
+      bookmarks.createListFailure = const ForbiddenFailure();
+      await add(tester, 'Add RSS feed');
+      await fillFeed(tester);
+      await subscribe(tester);
+      expect(find.textContaining('Feed added.'), findsOneWidget);
+      expect(find.textContaining('next scheduled check'), findsOneWidget);
+      expect(find.textContaining('Couldn’t create the smart list'), findsOneWidget);
+      expect(find.text('Subscribe'), findsNothing);
+      expect(find.text('Open list'), findsNothing);
+      expect(bookmarks.subscriptions, hasLength(1));
+      expect(bookmarks.rssFetches, ['rss-1']);
+    });
 
     testWidgets('adds a link, filling in https://', (tester) async {
       await pumpSignedIn(tester);

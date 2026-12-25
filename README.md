@@ -35,6 +35,7 @@ Karakeep Cloud) and read, sort and clean up your bookmarks from your phone.
 - Search with Karakeep's query language, limited to the open list or tag,
   with tappable syntax examples
 - Create lists (manual or smart, nested) and tags from the drawer
+- Subscribe to RSS and Atom feeds from **Add** and group posts in smart lists
 - Choose **Add category** in the drawer to combine lists and tags in one feed.
   A bookmark appears once if it belongs to several of your selections. Use the
   pencil to edit or delete the category. Your lists and tags stay in place.
@@ -108,6 +109,24 @@ own key, so switching between Play and the others means uninstalling first.
 
 Signing out removes the key from the phone. Karakeep doesn't let an API key
 revoke itself, so revoke it on the web if you no longer need it.
+
+### Subscribing to a feed
+
+Choose **Add → Add RSS feed**, enter a unique name and the RSS or Atom
+feed address, then tap **Subscribe**. Karakeep saves posts as bookmarks.
+Linkstow requests the first import right away. Karakeep checks for updates
+hourly, even when the app is closed. Pull down to refresh after the import.
+
+- **Create a smart list** is on by default. Tap **Open list** after saving
+  or find the list in the drawer. A feed called Tech News uses the search
+  `feed:"Tech News"`. If you rename the feed, update the list query too.
+- **Import categories as tags** adds the publisher’s categories to each
+  bookmark. Leave it off if you prefer to use your own tags.
+
+Subscriptions belong to your account. Adding one while viewing a list or
+tag leaves that list or tag unchanged. To pause, edit or remove a feed,
+open **Settings → RSS Feeds** in Karakeep on the web. Deleting a smart
+list alone leaves the subscription active.
 
 ### Watching videos and viewing photos
 
@@ -187,8 +206,8 @@ scripts/verify.sh one entry point for CI and local checks
 ## Roadmap
 
 Ideas, roughly in order: save from the Android share sheet, highlights,
-editing notes and titles, offline reading, multiple accounts, RSS feed
-management, and a light theme.
+editing notes and titles, offline reading, multiple accounts, editing and
+pausing RSS subscriptions, and a light theme.
 
 ## Contributing
 

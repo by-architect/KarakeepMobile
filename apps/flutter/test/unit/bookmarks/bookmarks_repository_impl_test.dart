@@ -112,6 +112,77 @@ void main() {
     );
   });
 
+  group('RSS subscriptions', () {
+    test('creates an enabled subscription and queues a server fetch', () async {
+      final r = repo({
+        'GET /api/v1/feeds': (_) => (status: 200, body: {'feeds': []}),
+        'POST /api/v1/feeds': (_) => (status: 201, body: {'id': 'f1'}),
+        'POST /api/v1/feeds/f1/fetch': (_) => (status: 204, body: ''),
+      });
+      final id = await r.createRssFeed(
+        name: '  Tech news  ',
+        url: ' https://news.example.net/feed.xml?q=1&lang=en ',
+        importTags: true,
+      );
+      await r.fetchRssFeed(id);
+      expect(adapter.requests.map((r) => '${r.method} ${r.uri.path}'), [
+        'GET /api/v1/feeds',
+        'POST /api/v1/feeds',
+        'POST /api/v1/feeds/f1/fetch',
+      ]);
+      expect(adapter.requests[1].data, {
+        'name': 'Tech news',
+        'url': 'https://news.example.net/feed.xml?q=1&lang=en',
+        'enabled': true,
+        'importTags': true,
+      });
+      for (final request in adapter.requests) {
+        expect(request.uri.host, 'keep.example.com');
+        expect(request.headers['Authorization'], 'Bearer ak2_x');
+      }
+    });
+
+    test('avoids duplicate subscriptions and overlapping feed names', () async {
+      final r = repo({
+        'GET /api/v1/feeds': (_) => (
+          status: 200,
+          body: {
+            'feeds': [
+              {'name': 'News', 'url': 'https://news.example.com/rss'},
+            ],
+          },
+        ),
+      });
+      for (final (name, url) in [
+        ('Daily', 'https://NEWS.example.com/rss#top'),
+        ('News', 'https://other.example.com/feed'),
+      ]) {
+        await expectLater(
+          r.createRssFeed(name: name, url: url, importTags: false),
+          throwsA(isA<Failure>()),
+        );
+      }
+      expect(adapter.requests.map((r) => r.method), ['GET', 'GET']);
+    });
+
+    test('reports missing feed permissions without creating a bookmark', () async {
+      final r = repo({
+        'GET /api/v1/feeds': (_) => (status: 200, body: {'feeds': []}),
+        'POST /api/v1/feeds': (_) => (status: 403, body: 'Forbidden'),
+      });
+      await expectLater(
+        r.createRssFeed(
+          name: 'News',
+          url: 'https://news.example.com/rss',
+          importTags: false,
+        ),
+        throwsA(isA<ForbiddenFailure>()),
+      );
+      expect(adapter.requests.last.data, containsPair('importTags', false));
+      expect(adapter.requests, hasLength(2));
+    });
+  });
+
   group('getBookmarks', () {
     test(
       'category pages merge by date and ID and share the next cursor',

@@ -12,6 +12,7 @@ import '../../domain/repositories/bookmarks_repository.dart';
 import '../bookmark_actions.dart';
 import '../viewmodels/home_feed_view_model.dart';
 import '../viewmodels/lists_nav_view_model.dart';
+import 'add_rss_feed.dart';
 
 /// Picks a photo; swapped in tests, where there's no gallery.
 typedef ImagePick = Future<({String path, String name})?> Function();
@@ -21,13 +22,14 @@ final imagePickProvider = Provider<ImagePick>((ref) => () async {
       return file == null ? null : (path: file.path, name: file.name);
     });
 
-/// The home screen's Add button: a link, a note or a picture. What's added
-/// lands in the list, tag or favorites open on home.
+/// Bookmarks use the current destination. RSS subscriptions belong to the
+/// account and get their own optional smart list.
 Future<void> showAddBookmarkSheet(
   BuildContext context,
   WidgetRef ref, {
   required BookmarkScope scope,
 }) async {
+  final fromCategory = scope is CategoryScope;
   // A category can cover unrelated lists. Let the user choose one real
   // destination, so saving never silently changes several lists or tags.
   if (scope is CategoryScope) {
@@ -46,24 +48,18 @@ Future<void> showAddBookmarkSheet(
         if (category.tags.containsKey(tag.id))
           TagScope(id: tag.id, name: tag.name),
     ];
-    if (destinations.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Choose a category with a manual list or tag to add a bookmark.',
-          ),
-        ),
-      );
-      return;
-    }
-    final target = await showModalBottomSheet<BookmarkScope>(
+    final target = await showModalBottomSheet<Object>(
       context: context,
       backgroundColor: AppColors.card,
       builder: (context) => SafeArea(
         child: ListView(
           shrinkWrap: true,
           children: [
-            const ListTile(title: Text('Save to')),
+            ListTile(
+              title: Text(destinations.isEmpty
+                  ? 'Add a manual list or tag to this category to save bookmarks.'
+                  : 'Save to'),
+            ),
             for (final destination in destinations)
               ListTile(
                 title: Text(switch (destination) {
@@ -73,11 +69,15 @@ Future<void> showAddBookmarkSheet(
                 }),
                 onTap: () => Navigator.pop(context, destination),
               ),
+            const Divider(),
+            _Kind.rss.tile(context),
           ],
         ),
       ),
     );
-    if (target == null || !context.mounted) return;
+    if (!context.mounted) return;
+    if (target == _Kind.rss) return showAddRssFeedSheet(context, ref);
+    if (target is! BookmarkScope) return;
     scope = target;
   }
   final destination = scope;
@@ -89,17 +89,12 @@ Future<void> showAddBookmarkSheet(
       borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
     ),
     builder: (context) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
-          const SizedBox(height: 8),
           for (final kind in _Kind.values)
-            ListTile(
-              leading: Icon(kind.icon, color: AppColors.mutedForeground),
-              title: Text(kind.label),
-              onTap: () => Navigator.pop(context, kind),
-            ),
-          const SizedBox(height: 8),
+            if (!fromCategory || kind != _Kind.rss) kind.tile(context),
         ],
       ),
     ),
@@ -109,6 +104,8 @@ Future<void> showAddBookmarkSheet(
   Future<Bookmark> Function(BookmarksRepository repo)? make;
   String? url;
   switch (choice) {
+    case _Kind.rss:
+      return showAddRssFeedSheet(context, ref);
     case _Kind.link:
       url = await _askLink(context);
     case _Kind.note:
@@ -162,12 +159,19 @@ Future<void> showAddBookmarkSheet(
 enum _Kind {
   link('Add link', Icons.link_rounded),
   note('Add text', Icons.notes_rounded),
-  image('Add image', Icons.image_outlined);
+  image('Add image', Icons.image_outlined),
+  rss('Add RSS feed', Icons.rss_feed_rounded);
 
   const _Kind(this.label, this.icon);
 
   final String label;
   final IconData icon;
+
+  Widget tile(BuildContext context) => ListTile(
+    leading: Icon(icon, color: AppColors.mutedForeground),
+    title: Text(label),
+    onTap: () => Navigator.pop(context, this),
+  );
 }
 
 /// The web address to save; starts with the clipboard's if it holds one.
