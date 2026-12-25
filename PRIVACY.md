@@ -8,11 +8,11 @@ Linkstow is an independent, community project. It is not affiliated with or endo
 
 Summary
 
-We do not collect, store, sell, or share your personal data. Linkstow has no developer-run server, no accounts with us, no advertising, and no analytics. The app only talks to the Karakeep server that you choose.
+We do not collect, store, sell, or share your personal data. Linkstow has no developer-run server, no accounts with us, no advertising, and no analytics. The app connects to your Karakeep server and to websites that provide bookmarked content.
 
 Information the app handles
 
-To work, the app handles the following information. It stays on your device or goes only to the Karakeep server you configure.
+Linkstow stores your settings and sign-in details on your device and uses the Karakeep server you configure to manage your bookmarks. Opening a bookmark may also contact the websites described below.
 
 Server address. The address of the Karakeep server you enter (self-hosted or Karakeep Cloud), stored on your device.
 Sign-in credentials. If you sign in with email and password, the password is sent to your Karakeep server to obtain an API key and is not stored by the app. The API key (or an API key you paste in yourself) is kept in your device's secure storage. Signing out removes it from your device.
@@ -25,7 +25,7 @@ Everything you do in the app (reading, searching, favoriting, archiving, deletin
 
 Third-party websites
 
-When you open a bookmark in the in-app viewer, the app loads the live web page from the website that hosts it, and link previews may load images from those sites. Those websites can see your device's IP address and other standard request information, and they have their own privacy practices. You can use Karakeep's saved Reader view or open links in your browser instead.
+When you open a bookmark in the in-app viewer, the app may request the page, public post details, photos, or video streams from the site and its media providers. Videos may use the site's player. Link previews may also load images from those sites. Those websites can see your device's IP address and other standard request information, and they have their own privacy practices. Linkstow keeps your Karakeep key and custom request headers separate from these requests. You can use Karakeep's saved Reader view or open links in your browser instead.
 
 What we do not do
 We do not collect personal data on any server we control.

@@ -96,6 +96,7 @@ final class LinkContent extends BookmarkContent {
     this.description,
     this.imageUrl,
     this.imageAssetId,
+    this.videoAssetId,
     this.screenshotAssetId,
     this.favicon,
     this.publisher,
@@ -106,6 +107,7 @@ final class LinkContent extends BookmarkContent {
   final String? description;
   final String? imageUrl;
   final String? imageAssetId;
+  final String? videoAssetId;
   final String? screenshotAssetId;
   final String? favicon;
   final String? publisher;

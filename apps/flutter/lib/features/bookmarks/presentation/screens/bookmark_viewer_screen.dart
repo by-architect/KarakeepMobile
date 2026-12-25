@@ -7,9 +7,12 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../settings/domain/settings_repository.dart';
 import '../../../settings/presentation/settings_view_model.dart';
+import '../../bookmarks_providers.dart';
 import '../../domain/entities/bookmark.dart';
+import '../../domain/media_link.dart';
 import '../bookmark_ui_actions.dart';
 import '../feed_host.dart';
+import '../widgets/bookmark_media_view.dart';
 import '../widgets/bookmark_page_views.dart';
 import '../widgets/bookmark_sheets.dart';
 
@@ -41,6 +44,18 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
   /// Null on the page after the last one, while more are loading.
   String? _currentId;
 
+  // A one-bookmark choice. Viewing the original post must not disable media
+  // for the next bookmark.
+  _View? _viewOverride;
+  bool? _fullscreen;
+  AsyncValue<List<MediaItem>>? _pageMedia;
+
+  void _resetView([_View? view]) {
+    _viewOverride = view;
+    _fullscreen = null;
+    _pageMedia = null;
+  }
+
   BookmarkFeedHost get _host => feedHost(ref, widget.source);
 
   @override
@@ -61,6 +76,7 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
     setState(() {
       _index = index;
       _currentId = index < items.length ? items[index].id : null;
+      _resetView();
     });
   }
 
@@ -75,6 +91,7 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
     final target = byId >= 0 ? byId : _index.clamp(0, pageCount - 1);
     _index = target;
     _currentId = target < items.length ? items[target].id : null;
+    _resetView();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_pages.hasClients && _pages.page?.round() != target) {
         _pages.jumpToPage(target);
@@ -131,36 +148,152 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
     _sync(items, pageCount);
     _loadMoreIfNear(feed);
     final current = _index < items.length ? items[_index] : null;
+    final content = current?.content;
+    final link = content is LinkContent && hasMediaLink(content)
+        ? content
+        : null;
+    final view = _viewOverride ?? switch (mode) {
+      ViewerMode.reader => _View.reader,
+      ViewerMode.browser => link == null ? _View.browser : _View.media,
+    };
+    // PageView can build neighbours during a swipe. Only resolve and play
+    // media for the active page, and release its player when we move away.
+    final media = link != null && view == _View.media
+        ? _pageMedia ?? ref.watch(bookmarkMediaProvider(link))
+        : null;
+    final resolved = media?.value;
+    final hasMedia = resolved != null && resolved.isNotEmpty;
+    final singleVideo = hasMedia &&
+        resolved.length == 1 &&
+        resolved.single.kind != MediaKind.photo;
+    // A video opens with just the player. Exit restores bookmark actions
+    // without restarting playback. Galleries keep their navigation visible.
+    final fullscreen = hasMedia && (_fullscreen ?? singleVideo);
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        surfaceTintColor: Colors.transparent,
-        titleSpacing: 0,
-        title: current == null
-            ? const Text(
-                'Loading more…',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              )
-            : _TitleMenu(
-                bookmark: current,
-                mode: mode,
-                onMode:
-                    ref.read(settingsViewModelProvider.notifier).setViewerMode,
+    void selectView(_View selection) {
+      setState(() => _resetView(link == null ? null : selection));
+      if (selection == _View.media) {
+        // An empty result showed the original page. Selecting Media again
+        // should request a fresh copy of the post.
+        if (link != null && resolved?.isEmpty == true) {
+          ref.invalidate(bookmarkMediaProvider(link));
+        }
+      } else {
+        final next = selection == _View.reader
+            ? ViewerMode.reader
+            : ViewerMode.browser;
+        if (next != mode) {
+          ref.read(settingsViewModelProvider.notifier).setViewerMode(next);
+        }
+      }
+    }
+
+    Widget page(int i) {
+      if (i >= items.length) {
+        return _MorePage(error: feed.error, onRetry: _host.loadMore);
+      }
+      final bookmark = items[i];
+      if (i != _index) {
+        if (bookmark.content case final LinkContent neighbour
+            when hasMediaLink(neighbour)) {
+          return const SizedBox.expand();
+        }
+        return pageBuilder(bookmark, mode);
+      }
+      if (media != null && resolved?.isEmpty != true) {
+        return BookmarkMediaView(
+          media: media,
+          singlePhotoPages: fullscreen ? null : _pages,
+          onRetry: () {
+            if (_pageMedia != null) setState(() => _pageMedia = null);
+            ref.invalidate(bookmarkMediaProvider(link!));
+          },
+          onOriginal: () => selectView(_View.browser),
+        );
+      }
+      return pageBuilder(
+        bookmark,
+        view == _View.reader ? ViewerMode.reader : ViewerMode.browser,
+        onRedditMedia: resolved?.isEmpty == true && isRedditPost(link!.url)
+            ? (items) {
+                if (mounted && _currentId == bookmark.id) {
+                  setState(() => _pageMedia = AsyncData(items));
+                }
+              }
+            : null,
+      );
+    }
+
+    return PopScope(
+      canPop: !fullscreen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && fullscreen) setState(() => _fullscreen = false);
+      },
+      child: Scaffold(
+        appBar: fullscreen
+            ? null
+            : AppBar(
+                backgroundColor: AppColors.background,
+                surfaceTintColor: Colors.transparent,
+                titleSpacing: 0,
+                title: current == null
+                    ? const Text(
+                        'Loading more…',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      )
+                    : _TitleMenu(
+                        bookmark: current,
+                        view: resolved?.isEmpty == true ? _View.browser : view,
+                        offerMedia: link != null,
+                        onMode: selectView,
+                      ),
+                actions: [
+                  if (hasMedia)
+                    IconButton(
+                      tooltip: 'Full screen',
+                      icon: const Icon(Icons.fullscreen_rounded),
+                      onPressed: () => setState(() => _fullscreen = true),
+                    ),
+                ],
               ),
+        body: SafeArea(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              PageView.builder(
+                controller: _pages,
+                // A gallery owns its swipes. A single photo forwards
+                // unzoomed drags to this controller outside full screen.
+                physics: fullscreen || (hasMedia && !singleVideo)
+                    ? const NeverScrollableScrollPhysics()
+                    : null,
+                itemCount: pageCount,
+                onPageChanged: (i) => _onPageChanged(i, items),
+                itemBuilder: (context, i) => KeyedSubtree(
+                  key: ValueKey(i < items.length ? items[i].id : null),
+                  child: page(i),
+                ),
+              ),
+              if (fullscreen)
+                Positioned(
+                  top: 4,
+                  right: 4,
+                  child: IconButton.filledTonal(
+                    tooltip: 'Exit full screen',
+                    icon: const Icon(Icons.fullscreen_exit_rounded),
+                    onPressed: () => setState(() => _fullscreen = false),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        bottomNavigationBar: current == null || fullscreen
+            ? null
+            : _toolbar(current, feed),
       ),
-      body: PageView.builder(
-        controller: _pages,
-        itemCount: pageCount,
-        onPageChanged: (i) => _onPageChanged(i, items),
-        itemBuilder: (context, i) => i < items.length
-            ? KeyedSubtree(
-                key: ValueKey('${items[i].id}-${mode.name}'),
-                child: pageBuilder(items[i], mode),
-              )
-            : _MorePage(error: feed.error, onRetry: _host.loadMore),
-      ),
-      bottomNavigationBar: current == null ? null : _toolbar(current, feed),
     );
   }
 
@@ -244,16 +377,20 @@ class _MorePage extends StatelessWidget {
   }
 }
 
+enum _View { media, browser, reader }
+
 class _TitleMenu extends StatelessWidget {
   const _TitleMenu({
     required this.bookmark,
-    required this.mode,
+    required this.view,
+    required this.offerMedia,
     required this.onMode,
   });
 
   final Bookmark bookmark;
-  final ViewerMode mode;
-  final ValueChanged<ViewerMode> onMode;
+  final _View view;
+  final bool offerMedia;
+  final ValueChanged<_View> onMode;
 
   @override
   Widget build(BuildContext context) {
@@ -265,22 +402,31 @@ class _TitleMenu extends StatelessWidget {
     );
     if (bookmark.content is! LinkContent) return title;
 
-    return PopupMenuButton<ViewerMode>(
+    return PopupMenuButton<_View>(
       tooltip: 'View',
       color: AppColors.popover,
-      initialValue: mode,
+      initialValue: view,
       onSelected: onMode,
-      itemBuilder: (_) => const [
-        PopupMenuItem(
-          value: ViewerMode.browser,
+      itemBuilder: (_) => [
+        if (offerMedia)
+          const PopupMenuItem(
+            value: _View.media,
+            child: ListTile(
+              leading: Icon(Icons.perm_media_outlined),
+              title: Text('Media'),
+              subtitle: Text('Video player or gallery'),
+            ),
+          ),
+        const PopupMenuItem(
+          value: _View.browser,
           child: ListTile(
             leading: Icon(Icons.public_rounded),
             title: Text('Browser'),
             subtitle: Text('The live page'),
           ),
         ),
-        PopupMenuItem(
-          value: ViewerMode.reader,
+        const PopupMenuItem(
+          value: _View.reader,
           child: ListTile(
             leading: Icon(Icons.chrome_reader_mode_outlined),
             title: Text('Reader'),

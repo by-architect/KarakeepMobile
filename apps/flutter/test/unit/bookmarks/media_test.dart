@@ -1,0 +1,400 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:linkstow/features/bookmarks/data/mappers/bookmark_json.dart';
+import 'package:linkstow/features/bookmarks/data/mappers/post_media.dart';
+import 'package:linkstow/features/bookmarks/data/repositories/media_repository_impl.dart';
+import 'package:linkstow/features/bookmarks/domain/entities/bookmark.dart';
+import 'package:linkstow/features/bookmarks/domain/media_link.dart';
+import 'package:linkstow/features/bookmarks/presentation/widgets/media_player.dart';
+
+import '../auth/fake_server.dart';
+import 'fakes.dart';
+
+void main() {
+  group('media links', () {
+    test('YouTube links play the video and keep the requested time', () {
+      for (final url in [
+        'https://youtu.be/M7lc1UVf-VE?t=1m25s',
+        'https://m.youtube.com/watch?v=M7lc1UVf-VE&t=85',
+        'https://youtube.com/shorts/M7lc1UVf-VE?start=85',
+        'https://www.youtube-nocookie.com/embed/M7lc1UVf-VE#t=85s',
+        'https://youtube.com/live/M7lc1UVf-VE?t=85s',
+      ]) {
+        final target = mediaLink(url)!;
+        expect(target.source, MediaSource.youtube);
+        expect(target.url.host, 'www.youtube-nocookie.com');
+        expect(target.url.path, '/embed/M7lc1UVf-VE');
+        expect(target.url.queryParameters['start'], '85');
+      }
+    });
+
+    test('Facebook and Instagram use dedicated public video endpoints', () {
+      for (final url in [
+        'https://m.facebook.com/watch/?v=12345',
+        'https://facebook.com/name/videos/12345/',
+      ]) {
+        final target = mediaLink(url)!;
+        expect(target.source, MediaSource.facebookVideo);
+        expect(target.url.path, '/plugins/video.php');
+        expect(target.url.queryParameters['href'], endsWith('?v=12345'));
+      }
+      expect(
+        mediaLink('https://instagram.com/sam/reel/Ab-c_1/?igsh=unused')!
+            .url
+            .path,
+        '/reel/Ab-c_1/',
+      );
+      expect(
+        mediaLink('https://www.facebook.com/reel/12345/?tracking=unused'),
+        (
+          source: MediaSource.reel,
+          url: Uri.parse('https://www.facebook.com/reel/12345'),
+        ),
+      );
+      expect(
+        mediaLink('https://www.instagram.com/p/hi123/')!.url.path,
+        '/p/hi123/embed/',
+      );
+    });
+
+    test('recognizes files with signed queries and Reddit links', () {
+      const video = 'https://example.org/CLIP.MP4?tag=one&test=two';
+      expect(mediaLink(video), (
+        source: MediaSource.video,
+        url: Uri.parse(video),
+      ));
+      expect(
+        mediaLink('https://i.redd.it/pic.JPG?size=203')!.source,
+        MediaSource.photo,
+      );
+      expect(
+        mediaLink('https://v.redd.it/abc123')!.url.path,
+        '/abc123/HLSPlaylist.m3u8',
+      );
+      for (final url in [
+        'https://reddit.com/gallery/1abc',
+        'https://redd.it/1abc',
+        'https://old.reddit.com/r/test/comments/1abc/example/',
+      ]) {
+        expect(mediaLink(url)!.url.path, '/comments/1abc.json');
+      }
+    });
+
+    test(
+      'ordinary pages, previews and lookalike domains stay in the viewer',
+      () {
+        for (final url in [
+          'https://notyoutube.com/watch?v=M7lc1UVf-VE',
+          'https://www.facebook.com.evil.org/reel/12345/',
+          'https://example.com/article?image=a.jpg',
+          'https://instagram.com/artist/',
+          'https://www.instagram.com/reels/audio/1234/',
+          'https://www.facebook.com/page/photos/',
+          'https://reddit.com/r/test/',
+          'https://youtube.com/watch?v=bad%2Fid',
+          'https://youtube.com/watch?v=%ff',
+          'https://example.org/%ff/clip.mp4',
+          'https://www.facebook.com/profile.php?id=123',
+          'https://name@instagram.com/p/hi123/',
+          'file:///movie.mp4',
+          'javascript:alert(0)',
+          'not a link',
+        ]) {
+          expect(
+            hasMediaLink(LinkContent(url: url, imageAssetId: 'cover')),
+            isFalse,
+            reason: url,
+          );
+        }
+      },
+    );
+
+    test(
+      'reels request the desktop layout with the installed Chrome version',
+      () {
+        const agent =
+            'Mozilla/5.0 (Linux; Android 16; phone Build/test; wv) '
+            'AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 '
+            'Chrome/151.0.7922.71 Mobile Safari/537.36';
+        expect(
+          desktopReelAgent(agent),
+          'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 '
+          '(KHTML, like Gecko) Chrome/151.0.7922.71 Safari/537.36',
+        );
+      },
+    );
+
+    test('iframe data is escaped', () {
+      final page = playerDocument(
+        Uri.parse('https://a.example/embed/ab?start=1&key=2'),
+      );
+      expect(page, contains('start=1&amp;key=2'));
+      expect(
+        page,
+        contains('referrerpolicy="strict-origin-when-cross-origin"'),
+      );
+    });
+  });
+
+  group('post media', () {
+    test('Instagram carousel keeps the order and ignores video covers', () {
+      final data = jsonEncode({
+        'gql_data': {
+          'shortcode_media': {
+            'edge_sidecar_to_children': {
+              'edges': [
+                {
+                  'node': {'display_url': 'https://example.org/photo.jpg'},
+                },
+                {
+                  'node': {
+                    'is_video': true,
+                    'display_url': 'https://example.org/cover.jpg',
+                    'video_url': 'https://example.org/video.mp4?a=5&b=2',
+                  },
+                },
+                {
+                  'node': {'display_url': 'javascript:bad()'},
+                },
+              ],
+            },
+          },
+        },
+      });
+      final page =
+          '<script>embed.init(${jsonEncode({'contextJSON': data})});</script>';
+      final media = PostMedia.instagram(page);
+      expect(media.map((i) => i.kind), [MediaKind.photo, MediaKind.video]);
+      expect(media.last.url.query, 'a=5&b=2');
+    });
+
+    test('HTML metadata does not turn a reel into its poster or avatar', () {
+      const page =
+          '<img src="https://example.org/face.jpg">'
+          '<meta content="https://example.org/a.jpg?a=1&amp;b=2" property="og:image">'
+          '<meta property="og:image" content="https://example.org/b.jpg">';
+      final photos = PostMedia.instagram(page);
+      expect(photos.length, 2);
+      expect(photos.first.url.query, 'a=1&b=2');
+      expect(PostMedia.facebook(page, video: true), isEmpty);
+    });
+
+    test('Instagram may supply a page-local stream without a video URL', () {
+      final post = jsonEncode({
+        'gql_data': {
+          'shortcode_media': {
+            'is_video': true,
+            'shortcode': 'Abc-12',
+            'display_url': 'https://example.org/cover.jpg',
+          },
+        },
+      });
+      final item = PostMedia.instagram(jsonEncode({'contextJSON': post}))
+          .single;
+      expect(item.kind, MediaKind.webVideo);
+      expect(item.url.path, '/reel/Abc-12/');
+    });
+
+    test('Facebook decodes stream URLs with escaped characters', () {
+      const page =
+          r'<script>init({"hd_src":"https:\/\/cdn.example.org\/video.mp4?a=1\u0026b=2"})</script>';
+      final item = PostMedia.facebook(page, video: true).single;
+      expect(item.kind, MediaKind.video);
+      expect(item.url.toString(), 'https://cdn.example.org/video.mp4?a=1&b=2');
+    });
+
+    String listing(Map<String, Object?> post) => jsonEncode([
+      {
+        'data': {
+          'children': [
+            {'data': post},
+          ],
+        },
+      },
+      {
+        'data': {'children': []},
+      },
+    ]);
+
+    test('Reddit chooses the stream with audio over a silent fallback', () {
+      final video = PostMedia.reddit(
+        listing({
+          'secure_media': {
+            'reddit_video': {
+              'hls_url': 'https://v.redd.it/abc/HLSPlaylist.m3u8',
+              'fallback_url': 'https://v.redd.it/abc/DASH_360.mp4',
+            },
+          },
+        }),
+      ).single;
+      expect(video.kind, MediaKind.video);
+      expect(video.url.path, endsWith('.m3u8'));
+    });
+
+    test('Reddit keeps single images and videos from crossposts', () {
+      final photo = PostMedia.reddit(
+        listing({'url_overridden_by_dest': 'https://i.redd.it/example.png'}),
+      ).single;
+      expect(photo.kind, MediaKind.photo);
+      final video = PostMedia.reddit(
+        listing({
+          'crosspost_parent_list': [
+            {
+              'media': {
+                'reddit_video': {
+                  'fallback_url': 'https://v.redd.it/id/video.mp4',
+                },
+              },
+            },
+          ],
+        }),
+      ).single;
+      expect(video.kind, MediaKind.video);
+      expect(video.url.path, '/id/video.mp4');
+    });
+
+    test('Reddit gallery follows item IDs even with missing data', () {
+      final gallery = PostMedia.reddit(
+        listing({
+          'gallery_data': {
+            'items': [
+              {'media_id': 'b'},
+              {'media_id': 'missing'},
+              {'media_id': 'a'},
+            ],
+          },
+          'media_metadata': {
+            'a': {
+              's': {'u': 'https://i.redd.it/a.jpg'},
+            },
+            'b': {
+              's': {'u': 'https://i.redd.it/b.jpg?size=200&amp;q=1'},
+            },
+          },
+        }),
+      );
+      expect(gallery.map((p) => p.url.path), ['/b.jpg', '/a.jpg']);
+      expect(gallery.first.url.query, 'size=200&q=1');
+    });
+
+    test('Reddit browser fallback is limited to posts and share links', () {
+      expect(isRedditPost('https://redd.it/abc'), isTrue);
+      expect(isRedditPost('https://reddit.com/r/test/s/example'), isTrue);
+      expect(isRedditPost('https://www.reddit.com/r/test'), isFalse);
+      expect(isRedditPost('https://facebook.com/share/r/example'), isFalse);
+      expect(isRedditPost('https://instagram.com/share/example'), isFalse);
+    });
+
+    test('Reddit page media keeps gallery order across mobile platforms', () {
+      final sources = jsonEncode([
+        'https://preview.redd.it/b.jpg?width=1000&amp;s=abc',
+        'https://i.redd.it/a.jpg',
+        'https://i.redd.it/a.jpg',
+        'https://i.redd.it.example.com/pic.jpg',
+        'javascript:alert(1)',
+        'http://i.redd.it/unsafe.jpg',
+      ]);
+      for (final result in [sources, jsonEncode(sources)]) {
+        final items = PostMedia.redditPage(result);
+        expect(items.map((item) => item.url.path), ['/b.jpg', '/a.jpg']);
+        expect(items.first.url.query, 'width=1000&s=abc');
+      }
+      expect(PostMedia.redditPage(false), isEmpty);
+      expect(PostMedia.redditPage('[]'), isEmpty);
+    });
+
+    test('Reddit video posts open the stream with audio', () {
+      final video = PostMedia.redditPage(
+        '["https://v.redd.it/xyz123/DASHPlaylist.mpd"]',
+      ).single;
+      expect(video.kind, MediaKind.video);
+      expect(video.url.toString(), 'https://v.redd.it/xyz123/HLSPlaylist.m3u8');
+    });
+
+    test('Reddit skips text posts, unrelated previews and broken bodies', () {
+      expect(
+        PostMedia.reddit(
+          listing({'is_self': true, 'thumbnail': 'https://i.redd.it/a.jpg'}),
+        ),
+        isEmpty,
+      );
+      expect(PostMedia.reddit('<html>sign in</html>'), isEmpty);
+      expect(PostMedia.reddit(listing({'media_metadata': 5})), isEmpty);
+    });
+  });
+
+  group('resolving a bookmark', () {
+    late FakeServerAdapter server;
+    late MediaRepositoryImpl repository;
+
+    setUp(() {
+      server = FakeServerAdapter({});
+      repository = MediaRepositoryImpl(
+        FakeBookmarksRepository(),
+        adapter: server,
+      );
+      addTearDown(repository.close);
+    });
+
+    test(
+      'saved video is signed on the server before contacting the website',
+      () async {
+        final bookmark = BookmarkJson.bookmark({
+          'id': 'b1',
+          'createdAt': '2026-01-01T12:00:00Z',
+          'content': {
+            'type': 'link',
+            'url': 'https://www.instagram.com/reel/Abc/',
+            'videoAssetId': 'saved',
+          },
+        });
+        final video = (await repository.resolve(
+          bookmark.content as LinkContent,
+        )).single;
+        expect(video.kind, MediaKind.video);
+        expect(video.url.host, 'keep.example.com');
+        expect(video.url.path, '/api/public/assets/saved');
+        expect(server.requests, isEmpty);
+      },
+    );
+
+    test(
+      'a shared reel uses a dedicated client and exposes no credentials',
+      () async {
+        server.routes.addAll({
+          'GET /share/r/sharecode/': (_) => (
+            status: 200,
+            body: '<link rel="canonical" href="https://www.facebook.com/reel/123/">',
+          ),
+        });
+        final result = await repository.resolve(
+          const LinkContent(url: 'https://www.facebook.com/share/r/sharecode/'),
+        );
+        expect(result.single.kind, MediaKind.webVideo);
+        expect(server.requests.length, 1);
+        for (final request in server.requests) {
+          expect(request.headers, isNot(contains('Authorization')));
+          expect(request.headers, isNot(contains('Cookie')));
+        }
+      },
+    );
+
+    test(
+      'failed public requests fall back without sending the preview image',
+      () async {
+        final result = await repository.resolve(
+          const LinkContent(
+            url: 'https://www.reddit.com/gallery/abc/',
+            imageUrl: 'https://example.org/a.jpg',
+          ),
+        );
+        expect(result, isEmpty);
+        final facebook = await repository.resolve(
+          const LinkContent(url: 'https://www.facebook.com/watch?v=123'),
+        );
+        expect(facebook.single.kind, MediaKind.player);
+      },
+    );
+  });
+}

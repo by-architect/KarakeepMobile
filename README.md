@@ -38,6 +38,11 @@ Karakeep Cloud) and read, sort and clean up your bookmarks from your phone.
 
 **Read**
 - In-app viewer: the live page or Karakeep's saved **Reader** article
+- Full-screen playback for public Facebook and Instagram reels, YouTube
+  videos and Shorts, Reddit videos, direct video links and videos saved
+  by Karakeep
+- Swipe through photos in supported Instagram and Reddit galleries and
+  pinch to zoom
 - Swipe left/right for the next/previous bookmark
 - Toolbar: lists, favorite, share, open in browser, archive, delete, tags,
   copy link
@@ -94,6 +99,21 @@ own key, so switching between Play and the others means uninstalling first.
 
 Signing out removes the key from the phone. Karakeep doesn't let an API key
 revoke itself, so revoke it on the web if you no longer need it.
+
+### Watching videos and viewing photos
+
+With **In-app viewer** and **Browser** selected, Linkstow checks for media
+when you open a bookmark. It uses Karakeep's saved video when available.
+Otherwise it streams from the site. Direct image links open as photos.
+
+Swipe or tap the arrows to move between pictures in a gallery. Pinch to
+zoom in, then drag to move around that picture. Zoom back out to swipe to
+the next one. In a mixed gallery, only the current video plays.
+
+Tap **Exit full screen** to see the bookmark actions. Tap the title to
+choose **Media**, **Browser** for the original post or **Reader** for the
+saved article. Some sites require sign-in or restrict playback. If a post
+cannot be shown as media, use **View original** or **Open in browser**.
 
 ## Building from source
 

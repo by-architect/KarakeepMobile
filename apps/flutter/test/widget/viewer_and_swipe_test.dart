@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linkstow/app.dart';
@@ -8,13 +9,19 @@ import 'package:linkstow/features/auth/domain/entities/server_connection.dart';
 import 'package:linkstow/features/auth/domain/entities/session.dart';
 import 'package:linkstow/features/bookmarks/bookmarks_providers.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/bookmark.dart';
+import 'package:linkstow/features/bookmarks/domain/media_link.dart';
+import 'package:linkstow/features/bookmarks/presentation/widgets/bookmark_image.dart';
+import 'package:linkstow/features/bookmarks/presentation/widgets/bookmark_media_view.dart';
 import 'package:linkstow/features/bookmarks/presentation/widgets/bookmark_page_views.dart';
 import 'package:linkstow/features/settings/domain/settings_repository.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:video_player/video_player.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import '../unit/auth/fake_auth_repository.dart';
 import '../unit/bookmarks/fakes.dart';
 import '../unit/settings/fakes.dart';
+import 'fake_video_player.dart';
 
 void main() {
   late FakeBookmarksRepository bookmarks;
@@ -23,7 +30,12 @@ void main() {
 
   /// [settle] off when the feed has more pages: the spinner under the list
   /// keeps turning, so it never settles.
-  Future<void> pumpSignedIn(WidgetTester tester, {bool settle = true}) async {
+  Future<void> pumpSignedIn(
+    WidgetTester tester, {
+    bool settle = true,
+    List<MediaItem>? media,
+    BookmarkPageBuilder? pageBuilder,
+  }) async {
     tester.view.physicalSize = const Size(1179, 2556);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -40,9 +52,14 @@ void main() {
           bookmarksRepositoryProvider.overrideWithValue(bookmarks),
           homePreferencesProvider.overrideWithValue(prefs),
           ...settingsOverrides(settings: settings),
+          if (media != null)
+            bookmarkMediaProvider.overrideWith((ref, link) async => media),
           // No platform web views in tests: pages are just labels.
           bookmarkPageBuilderProvider.overrideWithValue(
-            (b, mode) => Center(child: Text('page ${b.id} ${mode.name}')),
+            pageBuilder ??
+                (b, mode, {onRedditMedia}) => Center(
+                  child: Text('page ${b.id} ${mode.name}'),
+                ),
           ),
         ],
         child: const App(),
@@ -73,6 +90,279 @@ void main() {
   });
 
   group('viewer', () {
+    Bookmark mediaLinkBookmark(String url) => Bookmark(
+          id: 'media',
+          createdAt: DateTime.utc(2026),
+          content: LinkContent(url: url, title: 'Public post'),
+        );
+
+    FakeVideoPlayer installPlayer() {
+      final previous = VideoPlayerPlatform.instance;
+      addTearDown(() => VideoPlayerPlatform.instance = previous);
+      final player = FakeVideoPlayer();
+      VideoPlayerPlatform.instance = player;
+      return player;
+    }
+
+    Future<void> waitForPlayerRemoval(WidgetTester tester) async {
+      expect(find.byType(VideoPlayer, skipOffstage: false), findsNothing);
+      // The device player disposes asynchronously after cancelling events.
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+    }
+
+    testWidgets('plays only the visible video and keeps controls in full screen',
+        (tester) async {
+      final player = installPlayer();
+      const url = 'https://example.org/video.mp4';
+      bookmarks.items['all'] = [mediaLinkBookmark(url), link('b')];
+      await pumpSignedIn(tester);
+      expect(player.sources, isEmpty);
+      await tester.tap(find.text('Public post'));
+      await tester.pumpAndSettle();
+      expect(player.sources.single.uri, url);
+      expect(player.sources.single.httpHeaders, isEmpty);
+      expect(player.playing, isTrue);
+
+      expect(find.byTooltip('Exit full screen'), findsOneWidget);
+      expect(find.byTooltip('Archive'), findsNothing);
+      expect(player.sources, hasLength(1));
+      await tester.tap(find.byTooltip('Mute'));
+      await tester.tap(find.byTooltip('Pause'));
+      await tester.pumpAndSettle();
+      expect(player.volume, 0);
+      expect(player.playing, isFalse);
+      await tester.tap(find.byType(VideoProgressIndicator));
+      await tester.pumpAndSettle();
+      expect(player.position.inSeconds, closeTo(60, 1));
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Archive'), findsOneWidget);
+      expect(player.sources, hasLength(1));
+      await tester.tap(find.byTooltip('Play'));
+      await tester.pumpAndSettle();
+      await tester.fling(find.byType(VideoPlayer), const Offset(-310, 0), 1600);
+      await tester.pumpAndSettle();
+      expect(find.text('page b browser'), findsOneWidget);
+      await waitForPlayerRemoval(tester);
+      expect(player.disposed, 1);
+      expect(player.playing, isFalse);
+    });
+
+    testWidgets('a playback error offers retry and the original link',
+        (tester) async {
+      final player = installPlayer()..fail = true;
+      bookmarks.items['all'] = [mediaLinkBookmark('https://example.org/video.mp4')];
+      await pumpSignedIn(tester);
+      await tester.tap(find.text('Public post'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(player.sources, hasLength(2));
+      await tester.tap(find.text('View original'));
+      await tester.pumpAndSettle();
+      expect(find.text('page media browser'), findsOneWidget);
+      player.fail = false;
+      await tester.tap(find.byTooltip('View'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Media'));
+      await tester.pumpAndSettle();
+      expect(player.playing, isTrue);
+      await tester.tap(find.byTooltip('Exit full screen'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await waitForPlayerRemoval(tester);
+      expect(player.playing, isFalse);
+    });
+
+    Future<MediaItem> testPhoto(WidgetTester tester, String name) async {
+      final uri = Uri.parse('https://example.org/$name.jpg');
+      final image = await tester.runAsync(() => createTestImage());
+      imageCache.putIfAbsent(
+        CachedNetworkImageProvider(uri.toString()),
+        () => OneFrameImageStreamCompleter(Future.value(ImageInfo(image: image!))),
+      );
+      return MediaItem(MediaKind.photo, uri);
+    }
+
+    testWidgets('a single photo only swipes to a bookmark outside full screen',
+        (tester) async {
+      final photo = await testPhoto(tester, 'single');
+      bookmarks.items['all'] = [
+        mediaLinkBookmark(photo.url.toString()),
+        link('b'),
+      ];
+      await pumpSignedIn(tester);
+      await tester.tap(find.text('Public post'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Full screen'));
+      await tester.pumpAndSettle();
+      await tester.fling(find.byType(InteractiveViewer), const Offset(-310, 0), 1600);
+      await tester.pumpAndSettle();
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      await tester.tap(find.byTooltip('Exit full screen'));
+      await tester.pumpAndSettle();
+      await tester.fling(find.byType(InteractiveViewer), const Offset(-310, 0), 1600);
+      await tester.pumpAndSettle();
+      expect(find.text('page b browser'), findsOneWidget);
+    });
+
+    testWidgets('gallery pages swipe within their bookmark and zoom',
+        (tester) async {
+      final photos = [await testPhoto(tester, 'a'), await testPhoto(tester, 'b')];
+      bookmarks.items['all'] = [
+        mediaLinkBookmark('https://reddit.com/gallery/abc'),
+        link('b'),
+      ];
+      await pumpSignedIn(tester, media: photos);
+      await tester.tap(find.text('Public post'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 2'), findsOneWidget);
+      await tester.fling(find.byType(InteractiveViewer), const Offset(-310, 0), 1600);
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+      expect(find.text('Public post'), findsOneWidget);
+      await tester.tap(find.byTooltip('Previous item'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 2'), findsOneWidget);
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+
+      final center = tester.getCenter(find.byType(InteractiveViewer));
+      // A quick swipe on Android can move past both the scale and the drag
+      // thresholds in a single frame. A slower drag should work as well.
+      Future<void> swipe(double dx, int milliseconds) async {
+        await tester.timedDragFrom(
+          center - Offset(dx / 2, 0),
+          Offset(dx, 12),
+          Duration(milliseconds: milliseconds),
+          frequency: 40,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await swipe(-300, 150);
+      expect(find.text('2 / 2'), findsOneWidget);
+      await swipe(300, 650);
+      expect(find.text('1 / 2'), findsOneWidget);
+
+      final left = await tester.startGesture(center - const Offset(0, 30));
+      final right = await tester.startGesture(center + const Offset(0, 30));
+      for (var distance = 40.0; distance <= 90; distance += 10) {
+        await left.moveTo(center - Offset(0, distance));
+        await right.moveTo(center + Offset(0, distance));
+        await tester.pump();
+      }
+      await left.up();
+      await right.up();
+      await tester.pumpAndSettle();
+      final image = tester.renderObject<RenderBox>(find.byType(BookmarkImage));
+      expect(image.getTransformTo(null).getMaxScaleOnAxis(), greaterThan(1));
+      final before = image.localToGlobal(Offset.zero);
+      await swipe(-300, 650);
+      expect(find.text('1 / 2'), findsOneWidget);
+      expect(image.localToGlobal(Offset.zero).dx, lessThan(before.dx));
+    });
+
+    testWidgets('a mixed gallery plays only the current video', (tester) async {
+      final player = installPlayer();
+      bookmarks.items['all'] = [
+        mediaLinkBookmark('https://instagram.com/p/abc/'),
+        link('b'),
+      ];
+      final photo = await testPhoto(tester, 'photo');
+      await pumpSignedIn(tester, media: [
+        photo,
+        MediaItem(MediaKind.video, Uri.parse('https://example.org/movie.mp4')),
+      ]);
+      await tester.tap(find.text('Public post'));
+      await tester.pumpAndSettle();
+      expect(player.sources, isEmpty);
+      await tester.fling(find.byType(InteractiveViewer), const Offset(-310, 0), 1600);
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+      expect(player.playing, isTrue);
+      await tester.fling(find.byType(VideoPlayer), const Offset(310, 0), 1600);
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 2'), findsOneWidget);
+      await waitForPlayerRemoval(tester);
+      expect(player.playing, isFalse);
+    });
+
+    testWidgets('a Reddit post can supply video when the public lookup fails',
+        (tester) async {
+      final player = installPlayer();
+      bookmarks.items['all'] = [
+        mediaLinkBookmark('https://reddit.com/r/test/s/abc'),
+      ];
+      ValueChanged<List<MediaItem>>? found;
+      await pumpSignedIn(
+        tester,
+        media: [],
+        pageBuilder: (bookmark, mode, {onRedditMedia}) {
+          found = onRedditMedia;
+          return const Text('original post');
+        },
+      );
+      await tester.tap(find.text('Public post'));
+      await tester.pumpAndSettle();
+      final stream = Uri.parse('https://v.redd.it/abc/HLSPlaylist.m3u8');
+      found!([MediaItem(MediaKind.video, stream)]);
+      await tester.pumpAndSettle();
+      expect(player.sources.single.uri, stream.toString());
+      expect(player.playing, isTrue);
+      await tester.tap(find.byTooltip('Exit full screen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('View'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Browser'));
+      await tester.pumpAndSettle();
+      expect(find.text('original post'), findsOneWidget);
+      expect(found, isNull);
+      await waitForPlayerRemoval(tester);
+      expect(player.playing, isFalse);
+    });
+
+    testWidgets('Reader avoids loading videos until Media is chosen',
+        (tester) async {
+      final player = installPlayer();
+      settings.viewerMode = ViewerMode.reader;
+      bookmarks.items['all'] = [mediaLinkBookmark('https://example.org/video.mp4')];
+      await pumpSignedIn(tester);
+      await tester.tap(find.text('Public post'));
+      await tester.pumpAndSettle();
+      expect(find.text('page media reader'), findsOneWidget);
+      expect(player.sources, isEmpty);
+      await tester.tap(find.byTooltip('View'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Media'));
+      await tester.pumpAndSettle();
+      expect(player.playing, isTrue);
+      expect(settings.viewerMode, ViewerMode.reader);
+      await tester.tap(find.byTooltip('Exit full screen'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await waitForPlayerRemoval(tester);
+    });
+
+    testWidgets('a non-media Reddit post and Reader preference use ordinary pages',
+        (tester) async {
+      bookmarks.items['all'] = [mediaLinkBookmark('https://reddit.com/comments/abc')];
+      await pumpSignedIn(tester, media: []);
+      await tester.tap(find.text('Public post'));
+      await tester.pumpAndSettle();
+      expect(find.text('page media browser'), findsOneWidget);
+      expect(find.byType(BookmarkMediaView), findsNothing);
+      await tester.tap(find.byTooltip('View'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reader'));
+      await tester.pumpAndSettle();
+      expect(find.text('page media reader'), findsOneWidget);
+      expect(settings.viewerMode, ViewerMode.reader);
+    });
+
     Future<void> openFirst(WidgetTester tester) async {
       await pumpSignedIn(tester);
       await tester.tap(find.text('Article a'));

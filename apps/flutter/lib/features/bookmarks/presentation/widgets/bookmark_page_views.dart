@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -9,15 +10,25 @@ import '../../../../core/error/failure.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../settings/domain/settings_repository.dart';
 import '../../bookmarks_providers.dart';
+import '../../data/mappers/post_media.dart';
 import '../../domain/entities/bookmark.dart';
+import '../../domain/media_link.dart';
 import 'bookmark_image.dart';
 
 /// Builds the body of one viewer page. Swapped in tests, where platform
 /// web views don't exist.
-typedef BookmarkPageBuilder = Widget Function(Bookmark bookmark, ViewerMode mode);
+typedef BookmarkPageBuilder = Widget Function(
+  Bookmark bookmark,
+  ViewerMode mode, {
+  ValueChanged<List<MediaItem>>? onRedditMedia,
+});
 
 final bookmarkPageBuilderProvider = Provider<BookmarkPageBuilder>(
-  (ref) => (bookmark, mode) => BookmarkPageView(bookmark: bookmark, mode: mode),
+  (ref) => (bookmark, mode, {onRedditMedia}) => BookmarkPageView(
+        bookmark: bookmark,
+        mode: mode,
+        onRedditMedia: onRedditMedia,
+      ),
 );
 
 /// Which touches a web page gets while they happen: vertical drags (scroll)
@@ -68,16 +79,18 @@ class BookmarkPageView extends StatelessWidget {
     super.key,
     required this.bookmark,
     required this.mode,
+    this.onRedditMedia,
   });
 
   final Bookmark bookmark;
   final ViewerMode mode;
+  final ValueChanged<List<MediaItem>>? onRedditMedia;
 
   @override
   Widget build(BuildContext context) {
     return switch (bookmark.content) {
       LinkContent(:final url) => switch (mode) {
-          ViewerMode.browser => _LivePage(url: url),
+          ViewerMode.browser => _LivePage(url: url, onRedditMedia: onRedditMedia),
           ViewerMode.reader => _ReaderPage(bookmark: bookmark, url: url),
         },
       TextContent(:final text) => _TextPage(text: text),
@@ -103,9 +116,10 @@ class BookmarkPageView extends StatelessWidget {
 
 /// The live website.
 class _LivePage extends StatefulWidget {
-  const _LivePage({required this.url});
+  const _LivePage({required this.url, this.onRedditMedia});
 
   final String url;
+  final ValueChanged<List<MediaItem>>? onRedditMedia;
 
   @override
   State<_LivePage> createState() => _LivePageState();
@@ -118,6 +132,7 @@ class _LivePageState extends State<_LivePage> {
 
   late final WebViewController _controller;
   var _progress = 0;
+  bool _checkingPost = false;
 
   /// Why the page didn't load, shown instead of the web view's own error.
   String? _error;
@@ -145,7 +160,63 @@ class _LivePageState extends State<_LivePage> {
         ),
       )
       ..loadRequest(Uri.parse(widget.url));
+    if (widget.onRedditMedia != null) {
+      _checkingPost = true;
+      _checkPost();
+    }
   }
+
+  // Reddit can show the post in a browser even when public JSON is
+  // unavailable. Use just the main post from this same page, leaving it
+  // in place for text posts, sign-in screens and unsupported media.
+  Future<void> _checkPost() async {
+    for (var attempt = 0; attempt < 25; attempt++) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (!mounted || _error != null || widget.onRedditMedia == null) return;
+      try {
+        final result = await _controller.runJavaScriptReturningResult(
+          _redditSources,
+        );
+        if (!mounted || widget.onRedditMedia == null) return;
+        if (result == false) continue;
+        final items = PostMedia.redditPage(result);
+        if (items.isNotEmpty) {
+          widget.onRedditMedia!(items);
+          return;
+        }
+        break;
+      } on PlatformException {
+        // A shared post may still be redirecting.
+      }
+    }
+    if (mounted) setState(() => _checkingPost = false);
+  }
+
+  static const _redditSources = r'''
+(() => {
+  if (!/(^|\.)reddit\.com$/.test(location.hostname)) return false;
+  const id = location.pathname.match(/\/(?:comments|gallery)\/([a-z0-9]+)/i)?.[1];
+  if (!id) return false;
+  const post = document.querySelector('shreddit-post[id="t3_' + id + '"]');
+  if (!post) return false;
+  const type = post.getAttribute('post-type');
+  if (type === 'gallery') {
+    const photos = [...post.querySelectorAll(
+      'gallery-carousel img, shreddit-gallery img, shreddit-gallery-carousel img, ' +
+      '[slot="post-media-container"] li img'
+    )];
+    if (!photos.length) return false;
+    return JSON.stringify(photos.map(img =>
+      img.dataset.lazySrc || img.dataset.src || img.currentSrc || img.src));
+  }
+  if (type === 'video' || type === 'gif' || type === 'image') {
+    const player = post.querySelector('shreddit-player, shreddit-player-2');
+    const sources = [post.getAttribute('content-href'), player?.getAttribute('src')];
+    return sources.some(Boolean) ? JSON.stringify(sources) : false;
+  }
+  return '[]';
+})()
+''';
 
   /// Sites like Facebook send phones on to their app — `fb://…`,
   /// `intent://…` — as the page loads or from an "Open app" button. A web
@@ -171,6 +242,7 @@ class _LivePageState extends State<_LivePage> {
     // A navigation cut short (e.g. the app redirect prevented above).
     if (error.description.contains('ERR_ABORTED')) return;
     setState(() {
+      _checkingPost = false;
       _error = switch (error.errorType) {
         WebResourceErrorType.hostLookup =>
           'Couldn’t find ${Uri.tryParse(widget.url)?.host ?? 'the site'}. '
@@ -209,6 +281,11 @@ class _LivePageState extends State<_LivePage> {
           controller: _controller,
           gestureRecognizers: _webPageGestures,
         ),
+        if (_checkingPost && widget.onRedditMedia != null && error == null)
+          const ColoredBox(
+            color: AppColors.background,
+            child: Center(child: CircularProgressIndicator()),
+          ),
         if (_progress < 100 && error == null)
           LinearProgressIndicator(
             value: _progress / 100,

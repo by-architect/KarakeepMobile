@@ -34,6 +34,7 @@ abstract final class BookmarkJson {
           description: json['description'] as String?,
           imageUrl: json['imageUrl'] as String?,
           imageAssetId: json['imageAssetId'] as String?,
+          videoAssetId: json['videoAssetId'] as String?,
           screenshotAssetId: json['screenshotAssetId'] as String?,
           favicon: json['favicon'] as String?,
           publisher: json['publisher'] as String?,
