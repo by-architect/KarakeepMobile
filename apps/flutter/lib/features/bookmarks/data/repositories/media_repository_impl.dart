@@ -37,7 +37,9 @@ class MediaRepositoryImpl implements MediaRepository {
     if (asset != null && asset.isNotEmpty) {
       try {
         final url = webUri(await _bookmarks.openableAssetUrl(asset));
-        if (url != null) return [MediaItem(MediaKind.video, url)];
+        if (url != null) {
+          return [MediaItem(MediaKind.video, url, assetId: asset)];
+        }
       } on Failure {
         // The original post may still work if the saved file is gone.
       }

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/misc.dart';
+import 'package:linkstow/core/downloads/download_preferences.dart';
 import 'package:linkstow/features/settings/domain/settings_repository.dart';
 import 'package:linkstow/features/settings/settings_providers.dart';
 
@@ -13,6 +14,8 @@ class InMemorySettings implements SettingsRepository {
   SwipeAction swipeLeft = SwipeAction.favourite;
   @override
   bool confirmDelete = true;
+  @override
+  DownloadPreferences downloads = const DownloadPreferences();
 
   @override
   Future<void> setLinkOpenMode(LinkOpenMode mode) async => linkOpenMode = mode;
@@ -24,6 +27,8 @@ class InMemorySettings implements SettingsRepository {
   Future<void> setSwipeLeft(SwipeAction action) async => swipeLeft = action;
   @override
   Future<void> setConfirmDelete(bool value) async => confirmDelete = value;
+  @override
+  Future<void> setDownloads(DownloadPreferences value) async => downloads = value;
 }
 
 class FakeCacheCleaner implements CacheCleaner {

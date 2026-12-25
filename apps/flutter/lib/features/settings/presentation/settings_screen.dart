@@ -30,6 +30,20 @@ class SettingsScreen extends ConsumerWidget {
     final sort = ref.watch(homeFeedViewModelProvider.select((s) => s.sort));
     final homeFeed = ref.read(homeFeedViewModelProvider.notifier);
     final appVersion = ref.watch(appVersionProvider).value;
+    final downloads = state.downloads;
+
+    Future<void> updateDownloads(Future<void> Function() change) async {
+      try {
+        await change();
+      } on Exception {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Couldn’t change the download folder. Try again.'),
+          ),
+        );
+      }
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -173,10 +187,48 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 24),
           GroupedSection(
+            label: 'Downloads',
+            footer: Text(switch ((downloads.askEveryTime, downloads.folder)) {
+              (true, null) =>
+                'Choose where to save each file, or select a folder to save automatically.',
+              (true, _) =>
+                'Turn off Ask every time to use your selected folder.',
+              (false, _) =>
+                'Photos and videos save to this folder without asking.',
+            }),
+            children: [
+              ListTile(
+                title: const Text('Download folder'),
+                subtitle: Text(
+                  downloads.folder?.name ?? 'Choose a folder',
+                  style: const TextStyle(fontSize: 13, color: AppColors.muted),
+                ),
+                trailing: downloads.folder == null
+                    ? const Icon(Icons.folder_open_rounded)
+                    : IconButton(
+                        tooltip: 'Forget folder',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () =>
+                            updateDownloads(vm.forgetDownloadFolder),
+                      ),
+                onTap: () => updateDownloads(vm.chooseDownloadFolder),
+              ),
+              SwitchListTile(
+                title: const Text('Ask every time'),
+                value: downloads.askEveryTime,
+                activeThumbColor: AppColors.foreground,
+                activeTrackColor: AppColors.primary,
+                onChanged: (value) =>
+                    updateDownloads(() => vm.setAskEveryTime(value)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          GroupedSection(
             label: 'Storage',
             footer: const Text(
-              'Removes downloaded preview images and saved list counts. '
-              'Your bookmarks on the server are not touched.',
+              'Clearing the cache removes previews and saved list counts. '
+              'It keeps your downloads and bookmarks.',
             ),
             children: [
               ListTile(

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:linkstow/core/downloads/download_preferences.dart';
 import 'package:linkstow/features/settings/data/settings_local_data_source.dart';
 import 'package:linkstow/features/settings/domain/settings_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -38,5 +39,21 @@ void main() {
     expect(second.viewerMode, ViewerMode.reader);
     expect(second.swipeRight, SwipeAction.delete);
     expect(second.swipeLeft, SwipeAction.none);
+  });
+
+  test('downloads ask by default and remember the folder across launches', () async {
+    final settings = await launch();
+    expect(settings.downloads.askEveryTime, isTrue);
+    expect(settings.downloads.destination, isNull);
+    const folder = (id: 'content://files/tree/1', name: 'Downloads/Photos');
+    await settings.setDownloads(const DownloadPreferences(folder: folder, askEveryTime: false));
+    expect((await launch()).downloads.destination, folder.id);
+
+    await settings.setDownloads(const DownloadPreferences(folder: folder));
+    final ask = (await launch()).downloads;
+    expect(ask.folder, folder);
+    expect(ask.destination, isNull);
+    await settings.setDownloads(const DownloadPreferences());
+    expect((await launch()).downloads.folder, isNull);
   });
 }

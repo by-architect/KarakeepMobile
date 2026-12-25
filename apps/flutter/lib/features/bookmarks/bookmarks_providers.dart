@@ -5,6 +5,7 @@ import '../auth/auth_providers.dart';
 import 'data/datasources/local/home_preferences_local_data_source.dart';
 import 'data/datasources/remote/bookmarks_remote_data_source.dart';
 import 'data/repositories/bookmarks_repository_impl.dart';
+import 'data/repositories/media_downloader_impl.dart';
 import 'data/repositories/media_repository_impl.dart';
 import 'domain/entities/bookmark.dart';
 import 'domain/media_link.dart';
@@ -23,6 +24,12 @@ final mediaRepositoryProvider = Provider.autoDispose<MediaRepository>((ref) {
   final repository = MediaRepositoryImpl(ref.watch(bookmarksRepositoryProvider));
   ref.onDispose(repository.close);
   return repository;
+});
+
+final mediaDownloaderProvider = Provider<MediaDownloader>((ref) {
+  final downloader = MediaDownloaderImpl(ref.watch(bookmarksRepositoryProvider));
+  ref.onDispose(downloader.close);
+  return downloader;
 });
 
 final bookmarkMediaProvider =

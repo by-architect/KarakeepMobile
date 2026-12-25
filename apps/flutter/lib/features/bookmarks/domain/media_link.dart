@@ -2,13 +2,41 @@ import 'entities/bookmark.dart';
 
 enum MediaKind { photo, video, player, webVideo }
 
+/// A standalone file, obtained directly or with a fresh signed asset link.
+class MediaFile {
+  const MediaFile.network(Uri this.url, {required this.video}) : assetId = null;
+  const MediaFile.asset(String this.assetId, {required this.video}) : url = null;
+
+  final Uri? url;
+  final String? assetId;
+  final bool video;
+
+  static MediaFile? videoFile(Uri url) {
+    if (_playlist.hasMatch(url.path)) return null;
+    return MediaFile.network(url, video: true);
+  }
+}
+
 /// A playable stream, a photo or a provider's dedicated embedded player.
 class MediaItem {
-  const MediaItem(this.kind, this.url);
+  const MediaItem(this.kind, this.url, {this.assetId, this.fileUrl});
 
   final MediaKind kind;
   final Uri url;
+  final String? assetId;
+  final Uri? fileUrl;
+
+  MediaFile? get download {
+    if (assetId case final id?) {
+      return MediaFile.asset(id, video: kind == MediaKind.video);
+    }
+    if (kind == MediaKind.photo) return MediaFile.network(url, video: false);
+    if (kind != MediaKind.video) return null;
+    return MediaFile.videoFile(fileUrl ?? url);
+  }
 }
+
+final _playlist = RegExp(r'\.(m3u8|mpd)$', caseSensitive: false);
 
 enum MediaSource {
   photo,

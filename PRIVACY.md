@@ -19,6 +19,7 @@ Sign-in credentials. If you sign in with email and password, the password is sen
 Custom request headers. If you add headers for a proxy in front of your server (for example Cloudflare Access or Authelia), they are stored on your device and sent only to your server.
 Your bookmarks, lists, and tags. The app requests this content from your Karakeep server so it can display it and let you manage it. It is not sent to us.
 App settings. Preferences such as swipe actions, the "Show archived" filter, and the last opened list are stored locally on your device.
+Downloads. When you tap Download, Linkstow gets the file from your Karakeep server or the media provider and saves it in the location you choose. If you set a download folder, Linkstow keeps access to it on this device until you change or forget it. If you choose a cloud folder, its provider may sync the file.
 Data sent to your Karakeep server
 
 Everything you do in the app (reading, searching, favoriting, archiving, deleting, tagging, and creating lists) is sent to the Karakeep server you configured. That server is operated by you or by the provider you chose (for example Karakeep Cloud). Its handling of your data is governed by its operator's own privacy policy, not this one.
@@ -33,7 +34,7 @@ We do not use advertising or tracking services.
 We do not sell or share your data with third parties.
 Data retention and deletion
 
-We hold no data about you, so there is nothing for us to delete. To remove app data from your device, sign out in the app or uninstall it. Karakeep does not let an API key revoke itself, so if you no longer need the key, revoke it in your Karakeep web interface under Settings → API Keys.
+We hold no data about you, so there is nothing for us to delete. To remove app data from your device, sign out in the app or uninstall it. Delete downloaded files separately in the folder where you saved them. Karakeep does not let an API key revoke itself, so if you no longer need the key, revoke it in your Karakeep web interface under Settings → API Keys.
 
 Children's privacy
 

@@ -15,6 +15,7 @@ import '../feed_host.dart';
 import '../widgets/bookmark_media_view.dart';
 import '../widgets/bookmark_page_views.dart';
 import '../widgets/bookmark_sheets.dart';
+import '../widgets/media_download_button.dart';
 
 /// Reads bookmarks one at a time, in the order of the feed they were opened
 /// from. Swipe left/right for next/previous; the toolbar acts on the one
@@ -49,11 +50,13 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
   _View? _viewOverride;
   bool? _fullscreen;
   AsyncValue<List<MediaItem>>? _pageMedia;
+  ({MediaItem item, MediaFile? file})? _selection;
 
   void _resetView([_View? view]) {
     _viewOverride = view;
     _fullscreen = null;
     _pageMedia = null;
+    _selection = null;
   }
 
   BookmarkFeedHost get _host => feedHost(ref, widget.source);
@@ -169,8 +172,29 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
     // A video opens with just the player. Exit restores bookmark actions
     // without restarting playback. Galleries keep their navigation visible.
     final fullscreen = hasMedia && (_fullscreen ?? singleVideo);
+    final selection = _selection;
+    final itemIndex = selection != null && hasMedia
+        ? resolved.indexOf(selection.item)
+        : -1;
+    final file = switch (content) {
+      AssetContent(assetType: AssetKind.image, :final assetId) =>
+        MediaFile.asset(assetId, video: false),
+      _ when itemIndex >= 0 => selection?.file,
+      _ => resolved?.firstOrNull?.download,
+    };
+    final download = file == null || current == null || media?.isLoading == true
+        ? null
+        : MediaDownloadButton(
+            file: file,
+            title: hasMedia && resolved.length > 1
+                ? '${current.displayTitle} - ${itemIndex < 0 ? 1 : itemIndex + 1}'
+                : current.displayTitle,
+            fullscreen: fullscreen,
+          );
 
     void selectView(_View selection) {
+      // Re-selecting Media keeps the same gallery and its current item.
+      if (selection == _View.media && hasMedia) return;
       setState(() => _resetView(link == null ? null : selection));
       if (selection == _View.media) {
         // An empty result showed the original page. Selecting Media again
@@ -204,8 +228,16 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
         return BookmarkMediaView(
           media: media,
           singlePhotoPages: fullscreen ? null : _pages,
+          onSelection: (item, file) {
+            if (mounted && _currentId == bookmark.id) {
+              setState(() => _selection = (item: item, file: file));
+            }
+          },
           onRetry: () {
-            if (_pageMedia != null) setState(() => _pageMedia = null);
+            setState(() {
+              _pageMedia = null;
+              _selection = null;
+            });
             ref.invalidate(bookmarkMediaProvider(link!));
           },
           onOriginal: () => selectView(_View.browser),
@@ -251,6 +283,7 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
                         onMode: selectView,
                       ),
                 actions: [
+                  ?download,
                   if (hasMedia)
                     IconButton(
                       tooltip: 'Full screen',
@@ -281,10 +314,15 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
                 Positioned(
                   top: 4,
                   right: 4,
-                  child: IconButton.filledTonal(
-                    tooltip: 'Exit full screen',
-                    icon: const Icon(Icons.fullscreen_exit_rounded),
-                    onPressed: () => setState(() => _fullscreen = false),
+                  child: Row(
+                    children: [
+                      ?download,
+                      IconButton.filledTonal(
+                        tooltip: 'Exit full screen',
+                        icon: const Icon(Icons.fullscreen_exit_rounded),
+                        onPressed: () => setState(() => _fullscreen = false),
+                      ),
+                    ],
                   ),
                 ),
             ],

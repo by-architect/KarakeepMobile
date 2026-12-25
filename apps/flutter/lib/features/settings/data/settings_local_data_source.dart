@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/downloads/download_preferences.dart';
 import '../domain/settings_repository.dart';
 
 class SettingsLocalDataSource implements SettingsRepository {
@@ -10,6 +11,7 @@ class SettingsLocalDataSource implements SettingsRepository {
   static const _swipeRightKey = 'settings.swipeRight';
   static const _swipeLeftKey = 'settings.swipeLeft';
   static const _confirmDeleteKey = 'settings.confirmDelete';
+  static const _downloadsKey = 'settings.downloads';
 
   final SharedPreferencesWithCache _prefs;
 
@@ -54,6 +56,30 @@ class SettingsLocalDataSource implements SettingsRepository {
   @override
   Future<void> setConfirmDelete(bool value) =>
       _prefs.setBool(_confirmDeleteKey, value);
+
+  @override
+  DownloadPreferences get downloads {
+    final values = _prefs.getStringList(_downloadsKey);
+    if (values case [final id, final name, final mode]
+        when id.isNotEmpty && name.isNotEmpty) {
+      return DownloadPreferences(
+        folder: (id: id, name: name),
+        askEveryTime: mode != 'automatic',
+      );
+    }
+    return const DownloadPreferences();
+  }
+
+  @override
+  Future<void> setDownloads(DownloadPreferences value) {
+    final folder = value.folder;
+    if (folder == null) return _prefs.remove(_downloadsKey);
+    return _prefs.setStringList(_downloadsKey, [
+      folder.id,
+      folder.name,
+      value.askEveryTime ? 'ask' : 'automatic',
+    ]);
+  }
 
   T _read<T extends Enum>(String key, List<T> values, T fallback) =>
       values.asNameMap()[_prefs.getString(key)] ?? fallback;

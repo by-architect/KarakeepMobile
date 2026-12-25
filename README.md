@@ -52,6 +52,7 @@ Karakeep Cloud) and read, sort and clean up your bookmarks from your phone.
   by Karakeep
 - Swipe through photos in supported Instagram and Reddit galleries and
   pinch to zoom
+- Download individual photos and videos to a folder you choose
 - Swipe left/right for the next/previous bookmark
 - Toolbar: lists, favorite, share, open in browser, archive, delete, tags,
   copy link
@@ -123,6 +124,22 @@ Tap **Exit full screen** to see the bookmark actions. Tap the title to
 choose **Media**, **Browser** for the original post or **Reader** for the
 saved article. Some sites require sign-in or restrict playback. If a post
 cannot be shown as media, use **View original** or **Open in browser**.
+
+### Downloading photos and videos
+
+Tap **Download** beside the full-screen button to save the current photo or
+video. In a gallery, swipe to the item you want first. You can cancel while
+the file downloads.
+
+By default, your phone asks where to save each file. To save automatically,
+open **Settings → Downloads → Download folder** and choose a folder. Turn
+on **Ask every time** to pick a location for each download again. Linkstow
+remembers the folder until you tap **Forget folder**. Clearing the cache
+leaves your downloads in place.
+
+The button appears when Karakeep or the site provides a file. Some embedded
+players and live streams only support playback. Reddit's separate video file
+may lack the audio track you hear when streaming.
 
 ## Building from source
 

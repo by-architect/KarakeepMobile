@@ -486,6 +486,62 @@ void main() {
     expect(find.text('Visible repeat'), findsOneWidget);
   });
 
+  testWidgets('downloads can ask, reuse a chosen folder, or forget it', (tester) async {
+    const channel = MethodChannel('com.byarchitect.linkstow/downloads');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    Map<String, String>? picked;
+    var pickerCount = 0;
+    final released = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'pickFolder') {
+        pickerCount++;
+        return picked;
+      }
+      expect(call.method, 'releaseFolder');
+      released.add(call.arguments['folder'] as String);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await pumpSignedIn(tester);
+    await openDrawer(tester);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    final ask = find.text('Ask every time');
+    await tester.scrollUntilVisible(ask, 240);
+    await Scrollable.ensureVisible(tester.element(ask), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(ask); // Turning off without a folder opens the picker.
+    await tester.pumpAndSettle();
+    expect(pickerCount, 1);
+    expect(settings.downloads.askEveryTime, isTrue); // cancelled
+
+    picked = {'id': 'tree1', 'name': 'Movies/Clips'};
+    await tester.tap(find.text('Download folder'));
+    await tester.pumpAndSettle();
+    expect(find.text('Movies/Clips'), findsOneWidget);
+    expect(settings.downloads.destination, 'tree1');
+    await tester.tap(ask);
+    await tester.pumpAndSettle();
+    expect(settings.downloads.destination, isNull);
+    expect(settings.downloads.folder?.id, 'tree1');
+    await tester.tap(ask);
+    await tester.pumpAndSettle();
+    expect(settings.downloads.destination, 'tree1');
+    expect(pickerCount, 2);
+
+    picked = {'id': 'tree2', 'name': 'Photos'};
+    await tester.tap(find.text('Download folder'));
+    await tester.pumpAndSettle();
+    expect(settings.downloads.destination, 'tree2');
+    expect(released, ['tree1']);
+    await tester.tap(find.byTooltip('Forget folder'));
+    await tester.pumpAndSettle();
+    expect(released, ['tree1', 'tree2']);
+    expect(settings.downloads.folder, isNull);
+    expect(settings.downloads.askEveryTime, isTrue);
+  });
+
   testWidgets('settings drive the feed filter and are saved', (tester) async {
     await pumpSignedIn(tester);
     await openDrawer(tester);
@@ -503,6 +559,7 @@ void main() {
     expect(settings.linkOpenMode, LinkOpenMode.externalBrowser);
 
     await tester.scrollUntilVisible(find.text('Clear cache'), 200);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Clear cache'));
     await tester.pumpAndSettle();
     expect(cleaner.cleared, 1);

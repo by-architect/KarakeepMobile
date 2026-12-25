@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linkstow/app.dart';
+import 'package:linkstow/core/downloads/download_preferences.dart';
 import 'package:linkstow/features/auth/auth_providers.dart';
 import 'package:linkstow/features/auth/domain/entities/server_connection.dart';
 import 'package:linkstow/features/auth/domain/entities/session.dart';
@@ -11,6 +12,7 @@ import 'package:linkstow/features/bookmarks/bookmarks_providers.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/bookmark.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/bookmark_list.dart';
 import 'package:linkstow/features/bookmarks/domain/media_link.dart';
+import 'package:linkstow/features/bookmarks/domain/repositories/media_repository.dart';
 import 'package:linkstow/features/bookmarks/presentation/widgets/bookmark_image.dart';
 import 'package:linkstow/features/bookmarks/presentation/widgets/bookmark_media_view.dart';
 import 'package:linkstow/features/bookmarks/presentation/widgets/bookmark_page_views.dart';
@@ -24,6 +26,32 @@ import '../unit/bookmarks/fakes.dart';
 import '../unit/settings/fakes.dart';
 import 'fake_video_player.dart';
 
+class _Downloads implements MediaDownloader {
+  final saved = <({MediaFile file, String? folder, String? title})>[];
+  bool hold = false;
+  bool cancelled = false;
+
+  @override
+  Future<String?> download(
+    MediaFile file, {
+    required String? title,
+    required String? folder,
+    required Future<void> cancel,
+    required void Function(int received, int total) onProgress,
+    required void Function() onSaving,
+  }) async {
+    saved.add((file: file, folder: folder, title: title));
+    onProgress(1, 2);
+    if (hold) {
+      await cancel;
+      cancelled = true;
+      return null;
+    }
+    onSaving();
+    return file.video ? 'movie.mp4' : 'photo.jpg';
+  }
+}
+
 void main() {
   late FakeBookmarksRepository bookmarks;
   late InMemoryHomePreferences prefs;
@@ -35,6 +63,7 @@ void main() {
     WidgetTester tester, {
     bool settle = true,
     List<MediaItem>? media,
+    MediaDownloader? downloads,
     BookmarkPageBuilder? pageBuilder,
   }) async {
     tester.view.physicalSize = const Size(1179, 2556);
@@ -53,6 +82,7 @@ void main() {
           bookmarksRepositoryProvider.overrideWithValue(bookmarks),
           homePreferencesProvider.overrideWithValue(prefs),
           ...settingsOverrides(settings: settings),
+          if (downloads != null) mediaDownloaderProvider.overrideWithValue(downloads),
           if (media != null)
             bookmarkMediaProvider.overrideWith((ref, link) async => media),
           // No platform web views in tests: pages are just labels.
@@ -178,6 +208,33 @@ void main() {
       expect(player.playing, isFalse);
     });
 
+    testWidgets('download can be cancelled in full screen without restarting playback',
+        (tester) async {
+      final player = installPlayer();
+      final downloads = _Downloads()..hold = true;
+      const url = 'https://example.org/movie.mp4';
+      bookmarks.items['all'] = [mediaLinkBookmark(url)];
+      await pumpSignedIn(tester, downloads: downloads);
+      await tester.tap(find.text('Public post'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Download'));
+      await tester.pumpAndSettle();
+      expect(find.text('50%'), findsOneWidget);
+      expect(downloads.saved.single.folder, isNull);
+      expect(downloads.saved.single.file.url.toString(), url);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(downloads.cancelled, isTrue);
+      expect(player.playing, isTrue);
+      expect(player.sources, hasLength(1));
+      await tester.tap(find.byTooltip('Exit full screen'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Download'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await waitForPlayerRemoval(tester);
+    });
+
     Future<MediaItem> testPhoto(WidgetTester tester, String name) async {
       final uri = Uri.parse('https://example.org/$name.jpg');
       final image = await tester.runAsync(() => createTestImage());
@@ -291,6 +348,39 @@ void main() {
       expect(player.playing, isFalse);
     });
 
+    testWidgets('download follows the current gallery item and uses the selected folder',
+        (tester) async {
+      final downloads = _Downloads();
+      settings.downloads = const DownloadPreferences(
+        folder: (id: 'tree1', name: 'Photos'),
+        askEveryTime: false,
+      );
+      final photos = [await testPhoto(tester, 'first'), await testPhoto(tester, 'second')];
+      bookmarks.items['all'] = [mediaLinkBookmark('https://reddit.com/gallery/abc')];
+      await pumpSignedIn(tester, media: photos, downloads: downloads);
+      await tester.tap(find.text('Public post'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next item'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('View'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Media'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Full screen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Download'));
+      await tester.pumpAndSettle();
+      expect(downloads.saved.single.file.url, photos.last.url);
+      expect(downloads.saved.single.folder, 'tree1');
+      expect(downloads.saved.single.title, 'Public post - 2');
+      expect(find.text('Saved photo.jpg'), findsOneWidget);
+      await tester.tap(find.byTooltip('Previous item'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Download'));
+      await tester.pumpAndSettle();
+      expect(downloads.saved.last.file.url, photos.first.url);
+    });
+
     testWidgets('a Reddit post can supply video when the public lookup fails',
         (tester) async {
       final player = installPlayer();
@@ -313,6 +403,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(player.sources.single.uri, stream.toString());
       expect(player.playing, isTrue);
+      expect(find.byTooltip('Download'), findsNothing);
       await tester.tap(find.byTooltip('Exit full screen'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('View'));
@@ -334,6 +425,7 @@ void main() {
       await tester.tap(find.text('Public post'));
       await tester.pumpAndSettle();
       expect(find.text('page media reader'), findsOneWidget);
+      expect(find.byTooltip('Download'), findsNothing);
       expect(player.sources, isEmpty);
       await tester.tap(find.byTooltip('View'));
       await tester.pumpAndSettle();

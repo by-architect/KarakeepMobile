@@ -9,6 +9,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../domain/media_link.dart';
 
 /// Plays directly from the network. No Karakeep headers are passed to the
 /// device player, even for a temporary signed URL from our own server.
@@ -207,20 +208,37 @@ const _focusVideo = r'''
   video.addEventListener('click', e => e.stopPropagation());
   if (Number.isFinite(video.duration)) video.currentTime = 0;
   video.play().catch(() => {});
-  return true;
+  const files = [video.currentSrc, ...Array.from(video.querySelectorAll('source'), s => s.src)];
+  const direct = files.find(url => url.startsWith('https://') && !/\.(m3u8|mpd)($|[?#])/i.test(url));
+  if (direct) return direct;
+  const meta = document.querySelector('meta[property="og:video:secure_url"],meta[property="og:video"]');
+  return meta && /\.(mp4|mov|webm|m4v)($|[?#])/i.test(meta.content) ? meta.content : true;
 })()
 ''';
+
+/// Android quotes JavaScript strings a second time. A page-local blob or
+/// a malformed file link must never prevent the original player from working.
+Uri? reelVideoSource(String result) {
+  try {
+    final source = webUri(result.startsWith('"') ? jsonDecode(result) : result);
+    return source != null && source.isScheme('https') ? source : null;
+  } on FormatException {
+    return null;
+  }
+}
 
 class EmbeddedPlayer extends StatefulWidget {
   const EmbeddedPlayer({
     super.key,
     required this.url,
     required this.isolateVideo,
+    required this.onVideoSource,
     required this.fallback,
   });
 
   final Uri url;
   final bool isolateVideo;
+  final ValueChanged<Uri> onVideoSource;
   final Widget fallback;
 
   @override
@@ -269,7 +287,14 @@ class _EmbeddedPlayerState extends State<EmbeddedPlayer> {
         final result = await _controller.runJavaScriptReturningResult(
           _focusVideo,
         );
-        if (result.toString() == 'true') _ready();
+        if (!mounted || _failed) return;
+        if (result == true || (result is String && result != 'false')) {
+          if (result is String) {
+            final source = reelVideoSource(result);
+            if (source != null) widget.onVideoSource(source);
+          }
+          _ready();
+        }
       } on PlatformException {
         // The site may still be redirecting to its mobile page.
       }

@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/downloads/download_preferences.dart';
+import '../../../core/downloads/download_storage.dart';
 import '../../auth/presentation/viewmodels/session_controller.dart';
 import '../domain/settings_repository.dart';
 import '../settings_providers.dart';
@@ -11,6 +13,7 @@ class SettingsState {
     required this.swipeRight,
     required this.swipeLeft,
     required this.confirmDelete,
+    required this.downloads,
     this.clearingCache = false,
   });
 
@@ -19,6 +22,7 @@ class SettingsState {
   final SwipeAction swipeRight;
   final SwipeAction swipeLeft;
   final bool confirmDelete;
+  final DownloadPreferences downloads;
   final bool clearingCache;
 
   SettingsState copyWith({
@@ -27,6 +31,7 @@ class SettingsState {
     SwipeAction? swipeRight,
     SwipeAction? swipeLeft,
     bool? confirmDelete,
+    DownloadPreferences? downloads,
     bool? clearingCache,
   }) =>
       SettingsState(
@@ -35,6 +40,7 @@ class SettingsState {
         swipeRight: swipeRight ?? this.swipeRight,
         swipeLeft: swipeLeft ?? this.swipeLeft,
         confirmDelete: confirmDelete ?? this.confirmDelete,
+        downloads: downloads ?? this.downloads,
         clearingCache: clearingCache ?? this.clearingCache,
       );
 }
@@ -55,6 +61,7 @@ class SettingsViewModel extends Notifier<SettingsState> {
       swipeRight: repo.swipeRight,
       swipeLeft: repo.swipeLeft,
       confirmDelete: repo.confirmDelete,
+      downloads: repo.downloads,
     );
   }
 
@@ -81,6 +88,32 @@ class SettingsViewModel extends Notifier<SettingsState> {
   Future<void> setConfirmDelete(bool value) async {
     state = state.copyWith(confirmDelete: value);
     await _repo.setConfirmDelete(value);
+  }
+
+  Future<void> chooseDownloadFolder() async {
+    final folder = await DownloadStorage.pickFolder(state.downloads.folder?.id);
+    if (folder == null || !ref.mounted) return;
+    await _setDownloads(
+      DownloadPreferences(folder: folder, askEveryTime: false),
+    );
+  }
+
+  Future<void> setAskEveryTime(bool ask) async {
+    final folder = state.downloads.folder;
+    if (!ask && folder == null) return chooseDownloadFolder();
+    await _setDownloads(DownloadPreferences(folder: folder, askEveryTime: ask));
+  }
+
+  Future<void> forgetDownloadFolder() =>
+      _setDownloads(const DownloadPreferences());
+
+  Future<void> _setDownloads(DownloadPreferences value) async {
+    final previous = state.downloads.folder;
+    await _repo.setDownloads(value);
+    if (ref.mounted) state = state.copyWith(downloads: value);
+    if (previous != null && previous.id != value.folder?.id) {
+      await DownloadStorage.releaseFolder(previous.id);
+    }
   }
 
   /// Completes when done, so the screen can confirm with a snackbar.

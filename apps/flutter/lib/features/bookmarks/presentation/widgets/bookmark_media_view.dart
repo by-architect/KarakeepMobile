@@ -13,12 +13,14 @@ class BookmarkMediaView extends StatelessWidget {
   const BookmarkMediaView({
     super.key,
     required this.media,
+    required this.onSelection,
     this.singlePhotoPages,
     required this.onRetry,
     required this.onOriginal,
   });
 
   final AsyncValue<List<MediaItem>> media;
+  final void Function(MediaItem item, MediaFile? file) onSelection;
   final PageController? singlePhotoPages;
   final VoidCallback onRetry;
   final VoidCallback onOriginal;
@@ -62,6 +64,7 @@ class BookmarkMediaView extends StatelessWidget {
     return _Gallery(
       key: ObjectKey(items),
       items: items,
+      onSelection: onSelection,
       singlePhotoPages: singlePhotoPages,
       fallback: fallback,
     );
@@ -72,11 +75,13 @@ class _Gallery extends StatefulWidget {
   const _Gallery({
     super.key,
     required this.items,
+    required this.onSelection,
     required this.singlePhotoPages,
     required this.fallback,
   });
 
   final List<MediaItem> items;
+  final void Function(MediaItem item, MediaFile? file) onSelection;
   final PageController? singlePhotoPages;
   final Widget fallback;
 
@@ -120,6 +125,11 @@ class _GalleryState extends State<_Gallery> {
         : EmbeddedPlayer(
             url: item.url,
             isolateVideo: item.kind == MediaKind.webVideo,
+            onVideoSource: (url) {
+              if (mounted && index == _index) {
+                widget.onSelection(item, MediaFile.videoFile(url));
+              }
+            },
             fallback: widget.fallback,
           );
   }
@@ -137,7 +147,11 @@ class _GalleryState extends State<_Gallery> {
                 ? const NeverScrollableScrollPhysics()
                 : null,
             itemCount: count,
-            onPageChanged: (index) => setState(() => _index = index),
+            onPageChanged: (index) {
+              setState(() => _index = index);
+              final item = widget.items[index];
+              widget.onSelection(item, item.download);
+            },
             itemBuilder: (_, index) => _item(index),
           ),
         ),

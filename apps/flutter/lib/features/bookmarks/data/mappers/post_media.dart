@@ -141,7 +141,10 @@ abstract final class PostMedia {
         final id = RegExp(r'^/([a-zA-Z0-9]+)(?:/|$)').firstMatch(url.path)?[1];
         if (id == null) continue;
         final stream = Uri.https(url.host, '/$id/HLSPlaylist.m3u8');
-        items[stream] = MediaItem(MediaKind.video, stream);
+        final file = url.path.toLowerCase().endsWith('.mp4')
+            ? url
+            : items[stream]?.fileUrl;
+        items[stream] = MediaItem(MediaKind.video, stream, fileUrl: file);
       } else if (const {'i.redd.it', 'preview.redd.it'}.contains(url.host)) {
         items[url] = MediaItem(MediaKind.photo, url);
       }
@@ -171,9 +174,11 @@ abstract final class PostMedia {
     for (final media in [post['secure_media'], post['media']]) {
       if (media case {'reddit_video': final Map video}) {
         // HLS includes the audio track that the standalone MP4 often lacks.
-        final url =
-            _redditUrl(video['hls_url']) ?? _redditUrl(video['fallback_url']);
-        if (url != null) return [MediaItem(MediaKind.video, url)];
+        final file = _redditUrl(video['fallback_url']);
+        final url = _redditUrl(video['hls_url']) ?? file;
+        if (url != null) {
+          return [MediaItem(MediaKind.video, url, fileUrl: file)];
+        }
       }
     }
     if (post['is_self'] == true) return const [];

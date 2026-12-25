@@ -13,6 +13,29 @@ import 'fakes.dart';
 
 void main() {
   group('media links', () {
+    test('reels accept a direct video from either web view and ignore local blobs', () {
+      const url = 'https://cdn.example/reel.mp4?one=1&two=2';
+      expect(reelVideoSource(url), Uri.parse(url));
+      expect(reelVideoSource(jsonEncode(url)), Uri.parse(url));
+      expect(reelVideoSource('blob:https://www.instagram.com/post'), isNull);
+      expect(reelVideoSource('file:///local.mp4'), isNull);
+      expect(reelVideoSource('"unsafe'), isNull);
+      expect(reelVideoSource('true'), isNull);
+    });
+
+    test('only standalone media files offer a download', () {
+      for (final item in [
+        MediaItem(MediaKind.webVideo, Uri.parse('https://instagram.com/reel/abc/')),
+        MediaItem(MediaKind.player, Uri.parse('https://youtube.com/embed/M7lc1UVf-VE')),
+        MediaItem(MediaKind.video, Uri.parse('https://video.example/live.M3U8?a=1')),
+        MediaItem(MediaKind.video, Uri.parse('https://video.example/live.mpd')),
+      ]) {
+        expect(item.download, isNull);
+      }
+      final direct = Uri.parse('https://example.org/clip.mp4?token=test');
+      expect(MediaItem(MediaKind.video, direct).download?.url, direct);
+    });
+
     test('YouTube links play the video and keep the requested time', () {
       for (final url in [
         'https://youtu.be/M7lc1UVf-VE?t=1m25s',
@@ -230,6 +253,7 @@ void main() {
       ).single;
       expect(video.kind, MediaKind.video);
       expect(video.url.path, endsWith('.m3u8'));
+      expect(video.download?.url?.path, '/abc/DASH_360.mp4');
     });
 
     test('Reddit keeps single images and videos from crossposts', () {
@@ -310,6 +334,12 @@ void main() {
       ).single;
       expect(video.kind, MediaKind.video);
       expect(video.url.toString(), 'https://v.redd.it/xyz123/HLSPlaylist.m3u8');
+      expect(video.download, isNull);
+      final withFile = PostMedia.redditPage(
+        '["https://v.redd.it/xyz123/video.mp4","https://v.redd.it/xyz123/DASHPlaylist.mpd"]',
+      ).single;
+      expect(withFile.url, video.url);
+      expect(withFile.download?.url?.path, '/xyz123/video.mp4');
     });
 
     test('Reddit skips text posts, unrelated previews and broken bodies', () {
@@ -355,6 +385,7 @@ void main() {
         expect(video.kind, MediaKind.video);
         expect(video.url.host, 'keep.example.com');
         expect(video.url.path, '/api/public/assets/saved');
+        expect(video.download?.assetId, 'saved');
         expect(server.requests, isEmpty);
       },
     );

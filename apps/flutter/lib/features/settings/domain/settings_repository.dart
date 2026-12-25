@@ -1,3 +1,5 @@
+import '../../../core/downloads/download_preferences.dart';
+
 /// How tapping a bookmark opens its link.
 enum LinkOpenMode {
   /// The phone's default browser app.
@@ -39,6 +41,9 @@ abstract interface class SettingsRepository {
   /// Ask "Delete bookmark?" first. When off, deleting relies on Undo.
   bool get confirmDelete;
   Future<void> setConfirmDelete(bool value);
+
+  DownloadPreferences get downloads;
+  Future<void> setDownloads(DownloadPreferences value);
 }
 
 /// Drops locally cached data: images, and anything else that is only a
