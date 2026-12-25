@@ -143,6 +143,29 @@ class FakeBookmarksRepository implements BookmarksRepository {
   @override
   Future<List<TagSummary>> getTags() async => tags;
 
+  final subscriptions = <({String name, String url, bool importTags})>[];
+  final rssFetches = <String>[];
+  Failure? fetchFailure;
+  Failure? createListFailure;
+  String? lastListQuery;
+
+  @override
+  Future<String> createRssFeed({
+    required String name,
+    required String url,
+    required bool importTags,
+  }) async {
+    if (failure != null) throw failure!;
+    subscriptions.add((name: name, url: url, importTags: importTags));
+    return 'rss-${subscriptions.length}';
+  }
+
+  @override
+  Future<void> fetchRssFeed(String id) async {
+    rssFetches.add(id);
+    if (fetchFailure != null) throw fetchFailure!;
+  }
+
   @override
   Future<BookmarkList> createList({
     required String name,
@@ -151,6 +174,8 @@ class FakeBookmarksRepository implements BookmarksRepository {
     String? query,
     String? parentId,
   }) async {
+    if (createListFailure != null) throw createListFailure!;
+    lastListQuery = query;
     final list = BookmarkList(
       id: 'new-${lists.length}',
       name: name,

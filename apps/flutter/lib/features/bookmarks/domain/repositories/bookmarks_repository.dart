@@ -62,6 +62,17 @@ abstract interface class BookmarksRepository {
 
   Future<TagSummary> createTag(String name);
 
+  /// Subscribe on the server and return the feed ID. [importTags] uses the
+  /// categories supplied by each article's publisher.
+  Future<String> createRssFeed({
+    required String name,
+    required String url,
+    required bool importTags,
+  });
+
+  /// Queue an import. The server finishes it in the background.
+  Future<void> fetchRssFeed(String id);
+
   /// Its bookmarks stay; lists inside it move up to the top level.
   Future<void> deleteList(String id);
 

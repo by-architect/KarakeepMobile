@@ -205,6 +205,32 @@ class BookmarksRemoteDataSource {
     return response.data!;
   }
 
+  /// Subscriptions are account-wide. Only Karakeep contacts the publisher.
+  Future<List<Object?>> getRssFeeds() async {
+    final response = await _dio.get<Map<String, Object?>>('/api/v1/feeds');
+    return response.data!['feeds']! as List<Object?>;
+  }
+
+  Future<String> createRssFeed({
+    required String name,
+    required String url,
+    required bool importTags,
+  }) async {
+    final response = await _dio.post<Map<String, Object?>>(
+      '/api/v1/feeds',
+      data: {
+        'name': name,
+        'url': url,
+        'enabled': true,
+        'importTags': importTags,
+      },
+    );
+    return response.data!['id']! as String;
+  }
+
+  Future<void> fetchRssFeed(String id) =>
+      _dio.post<void>('/api/v1/feeds/${Uri.encodeComponent(id)}/fetch');
+
   /// REST `POST /api/v1/tags` → `{id, name}`.
   Future<Map<String, Object?>> createTag(String name) async {
     final response = await _dio

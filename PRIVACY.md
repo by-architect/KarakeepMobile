@@ -18,6 +18,7 @@ Server address. The address of the Karakeep server you enter (self-hosted or Kar
 Sign-in credentials. If you sign in with email and password, the password is sent to your Karakeep server to obtain an API key and is not stored by the app. The API key (or an API key you paste in yourself) is kept in your device's secure storage. Signing out removes it from your device.
 Custom request headers. If you add headers for a proxy in front of your server (for example Cloudflare Access or Authelia), they are stored on your device and sent only to your server.
 Your bookmarks, lists, and tags. The app requests this content from your Karakeep server so it can display it and let you manage it. It is not sent to us.
+RSS subscriptions. Linkstow sends the feed name, address and import settings to your Karakeep server. That server requests the feed from its publisher and saves new posts as bookmarks.
 App settings. Preferences such as swipe actions, the "Show archived" filter, and the last opened list are stored locally on your device.
 Downloads. When you tap Download, Linkstow gets the file from your Karakeep server or the media provider and saves it in the location you choose. If you set a download folder, Linkstow keeps access to it on this device until you change or forget it. If you choose a cloud folder, its provider may sync the file.
 Data sent to your Karakeep server
