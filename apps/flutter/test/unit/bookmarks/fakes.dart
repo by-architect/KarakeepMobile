@@ -13,18 +13,20 @@ Bookmark link(
   bool archived = false,
   bool favourited = false,
   String? title,
-}) =>
-    Bookmark(
-      id: id,
-      createdAt: DateTime.utc(2026, 9, 1),
-      archived: archived,
-      favourited: favourited,
-      content: LinkContent(
-        url: 'https://example.com/$id',
-        title: title ?? 'Article $id',
-        description: 'About $id',
-      ),
-    );
+  String? url,
+  List<BookmarkTag> tags = const [],
+}) => Bookmark(
+  id: id,
+  createdAt: DateTime.utc(2026, 9, 1),
+  archived: archived,
+  favourited: favourited,
+  tags: tags,
+  content: LinkContent(
+    url: url ?? 'https://example.com/$id',
+    title: title ?? 'Article $id',
+    description: 'About $id',
+  ),
+);
 
 /// In-memory library: [items] per scope key; pages of [pageSize].
 class FakeBookmarksRepository implements BookmarksRepository {
@@ -58,8 +60,21 @@ class FakeBookmarksRepository implements BookmarksRepository {
   })>[];
   final countCalls = <String>[];
 
+  List<Bookmark> _members(BookmarkScope scope) {
+    if (scope is! CategoryScope) return items[scope.key] ?? const [];
+    final byId = {
+      for (final key in [
+        for (final id in scope.lists.keys) 'list:$id',
+        for (final id in scope.tags.keys) 'tag:$id',
+      ])
+        for (final b in items[key] ?? const <Bookmark>[]) b.id: b,
+    };
+    return byId.values.toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  }
+
   List<Bookmark> _visible(BookmarkScope scope, bool includeArchived) {
-    final all = items[scope.key] ?? const [];
+    final all = _members(scope);
     if (scope is ArchivedScope || includeArchived) return all;
     return all.where((b) => !b.archived).toList();
   }
@@ -81,8 +96,10 @@ class FakeBookmarksRepository implements BookmarksRepository {
     if (failure != null) throw failure!;
     if (missing.contains(scope.key)) throw const NotFoundFailure();
     // [items] are stored newest first, like the server's default.
-    final all = items[scope.key] ?? const <Bookmark>[];
-    final ordered = order == SortOrder.oldestFirst ? all.reversed.toList() : all;
+    final all = _members(scope);
+    final ordered = order == SortOrder.oldestFirst
+        ? all.reversed.toList()
+        : all;
     // Like Karakeep's cursor, the next page starts at a given item — so
     // archiving items already shown doesn't shift later pages.
     var from = 0;
@@ -109,7 +126,7 @@ class FakeBookmarksRepository implements BookmarksRepository {
     allCalls.add(scope.key);
     if (failure != null) throw failure!;
     return [
-      for (final b in items[scope.key] ?? const <Bookmark>[])
+      for (final b in _members(scope))
         if (scope is ArchivedScope || includeArchived || !b.archived) b,
     ];
   }
@@ -249,6 +266,11 @@ class FakeBookmarksRepository implements BookmarksRepository {
   }
 
   @override
+  Future<Bookmark?> findLink(String url) async => items['all']
+      ?.where((b) => b.content is LinkContent && b.url == url)
+      .firstOrNull;
+
+  @override
   Future<Bookmark> createLink(String url) async {
     if (failure != null) throw failure!;
     return _create(
@@ -317,12 +339,19 @@ class FakeBookmarksRepository implements BookmarksRepository {
   Future<void> addToList(String listId, String bookmarkId) async {
     _check(bookmarkId);
     listMembership.putIfAbsent(bookmarkId, () => {}).add(listId);
+    final key = 'list:$listId';
+    final members = items[key] ?? const <Bookmark>[];
+    if (!members.any((b) => b.id == bookmarkId)) {
+      items[key] = [_find(bookmarkId), ...members];
+    }
   }
 
   @override
   Future<void> removeFromList(String listId, String bookmarkId) async {
     _check(bookmarkId);
     listMembership[bookmarkId]?.remove(listId);
+    final key = 'list:$listId';
+    items[key] = [...?items[key]?.where((b) => b.id != bookmarkId)];
   }
 
   @override
@@ -368,6 +397,29 @@ class InMemoryHomePreferences implements HomePreferencesRepository {
   FeedSort sort;
   final scopes = <String, BookmarkScope>{};
   final counts = <String, Map<String, ItemCount>>{};
+  final duplicateSettings = <(String, String), bool>{};
+  final savedCategories = <String, List<CategoryScope>>{};
+
+  @override
+  bool preventDuplicates(String accountKey, String listId) =>
+      duplicateSettings[(accountKey, listId)] ?? true;
+
+  @override
+  Future<void> setPreventDuplicates(
+    String accountKey,
+    String listId,
+    bool value,
+  ) async => duplicateSettings[(accountKey, listId)] = value;
+
+  @override
+  List<CategoryScope> categories(String accountKey) =>
+      savedCategories[accountKey] ?? const [];
+
+  @override
+  Future<void> setCategories(
+    String accountKey,
+    List<CategoryScope> value,
+  ) async => savedCategories[accountKey] = value;
 
   @override
   Future<void> setShowArchived(bool value) async => showArchived = value;

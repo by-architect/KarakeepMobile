@@ -35,6 +35,15 @@ Karakeep Cloud) and read, sort and clean up your bookmarks from your phone.
 - Search with Karakeep's query language, limited to the open list or tag,
   with tappable syntax examples
 - Create lists (manual or smart, nested) and tags from the drawer
+- Choose **Add category** in the drawer to combine lists and tags in one feed.
+  A bookmark appears once if it belongs to several of your selections. Use the
+  pencil to edit or delete the category. Your lists and tags stay in place.
+- In a list, open **Filter → Prevent duplicate links** to change the default.
+  Linkstow blocks additions and hides repeats only when the full web address
+  and tag set match. Tag order doesn’t matter. Existing bookmarks stay on
+  the server and still count toward the list total.
+- Linkstow remembers categories and each list’s duplicate setting for your
+  account on this device.
 
 **Read**
 - In-app viewer: the live page or Karakeep's saved **Reader** article

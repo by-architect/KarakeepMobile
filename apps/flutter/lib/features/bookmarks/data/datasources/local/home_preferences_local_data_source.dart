@@ -20,6 +20,9 @@ class HomePreferencesLocalDataSource implements HomePreferencesRepository {
   static const _oldSortOrderKey = 'home.sortOrder';
   static String _scopeKey(String account) => 'home.scope.$account';
   static String _countsKey(String account) => 'home.counts.$account';
+  static String _categoriesKey(String account) => 'home.categories.$account';
+  static String _preventKey(String account, String id) =>
+      'home.preventDuplicates.$account.$id';
 
   final SharedPreferencesWithCache _prefs;
 
@@ -29,6 +32,65 @@ class HomePreferencesLocalDataSource implements HomePreferencesRepository {
   @override
   Future<void> setShowArchived(bool value) =>
       _prefs.setBool(_showArchivedKey, value);
+
+  @override
+  bool preventDuplicates(String accountKey, String listId) =>
+      _prefs.getBool(_preventKey(accountKey, listId)) ?? true;
+
+  @override
+  Future<void> setPreventDuplicates(
+    String accountKey,
+    String listId,
+    bool value,
+  ) => _prefs.setBool(_preventKey(accountKey, listId), value);
+
+  @override
+  List<CategoryScope> categories(String accountKey) {
+    final raw = _prefs.getString(_categoriesKey(accountKey));
+    if (raw == null) return const [];
+    try {
+      final entries = jsonDecode(raw);
+      if (entries is! List) return const [];
+      Map<String, String> members(Map<String, Object?> values) => {
+        for (final MapEntry(:key, :value) in values.entries)
+          if (key.isNotEmpty && value is String) key: value,
+      };
+      return [
+        for (final entry in entries)
+          if (entry
+              case {
+                'id': final String id,
+                'name': final String name,
+                'lists': final Map<String, Object?> lists,
+                'tags': final Map<String, Object?> tags,
+              }
+              when id.isNotEmpty && name.trim().isNotEmpty)
+            CategoryScope(
+              id: id,
+              name: name,
+              lists: members(lists),
+              tags: members(tags),
+            ),
+      ];
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  @override
+  Future<void> setCategories(String accountKey, List<CategoryScope> value) =>
+      _prefs.setString(
+        _categoriesKey(accountKey),
+        jsonEncode([
+          for (final category in value)
+            {
+              'id': category.id,
+              'name': category.name,
+              'lists': category.lists,
+              'tags': category.tags,
+            },
+        ]),
+      );
 
   @override
   FeedSort get sort {
@@ -58,6 +120,9 @@ class HomePreferencesLocalDataSource implements HomePreferencesRepository {
     try {
       final json = jsonDecode(raw);
       if (json case {'key': final String key}) {
+        if (key.startsWith(CategoryScope.prefix)) {
+          return categories(accountKey).where((c) => c.key == key).firstOrNull;
+        }
         return BookmarkScope.fromKey(
           key,
           name: json['name'] as String?,

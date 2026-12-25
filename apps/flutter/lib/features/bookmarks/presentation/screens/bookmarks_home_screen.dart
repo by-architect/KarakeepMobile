@@ -47,9 +47,17 @@ class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
   void _scopeDeleted(BookmarkScope scope) {
     if (!mounted) return;
     if (scope is TagScope) _vm.forgetTag(scope.id);
-    if (ref.read(homeFeedViewModelProvider).scope == scope) {
+    final current = ref.read(homeFeedViewModelProvider).scope;
+    if (current == scope) {
       if (_scrollController.hasClients) _scrollController.jumpTo(0);
       _vm.selectScope(const AllScope());
+    } else if (current is CategoryScope) {
+      final updated = ref
+          .read(listsNavViewModelProvider)
+          .categories
+          .where((category) => category == current)
+          .firstOrNull;
+      if (updated != null) _vm.selectScope(updated);
     }
   }
 
@@ -108,6 +116,10 @@ class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
             showArchived: state.showArchived,
             enabled: state.archivedFilterApplies,
             onChanged: _vm.setShowArchived,
+            preventDuplicates: state.scope is ListScope
+                ? state.preventDuplicates
+                : null,
+            onDuplicatesChanged: _vm.setPreventDuplicates,
           ),
           const SizedBox(width: 4),
         ],
@@ -211,12 +223,13 @@ class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
   }
 
   static String _emptyTitle(BookmarkScope scope) => switch (scope) {
-        AllScope() => 'No bookmarks yet',
-        FavouritesScope() => 'No favorites yet',
-        ArchivedScope() => 'Nothing archived',
-        ListScope() => 'This list is empty',
-        TagScope(:final name) => 'Nothing tagged #$name',
-      };
+    AllScope() => 'No bookmarks yet',
+    FavouritesScope() => 'No favorites yet',
+    ArchivedScope() => 'Nothing archived',
+    ListScope() => 'This list is empty',
+    CategoryScope() => 'This category is empty',
+    TagScope(:final name) => 'Nothing tagged #$name',
+  };
 }
 
 class _ScopeTitle extends StatelessWidget {
@@ -231,6 +244,7 @@ class _ScopeTitle extends StatelessWidget {
       FavouritesScope() => (null, 'Favorites'),
       ArchivedScope() => (null, 'Archived'),
       ListScope(:final icon, :final name) => (icon, name),
+      CategoryScope(:final name) => (null, name),
       TagScope(:final name) => (null, '#$name'),
     };
     return Row(
@@ -296,20 +310,26 @@ class _SortMenu extends StatelessWidget {
   }
 }
 
+enum _Filter { archived, duplicates }
+
 class _FilterMenu extends StatelessWidget {
   const _FilterMenu({
     required this.showArchived,
     required this.enabled,
     required this.onChanged,
+    required this.preventDuplicates,
+    required this.onDuplicatesChanged,
   });
 
   final bool showArchived;
   final bool enabled;
   final ValueChanged<bool> onChanged;
+  final bool? preventDuplicates;
+  final ValueChanged<bool> onDuplicatesChanged;
 
   @override
   Widget build(BuildContext context) {
-    return PopupMenuButton<bool>(
+    return PopupMenuButton<_Filter>(
       tooltip: 'Filter',
       color: AppColors.popover,
       icon: Badge(
@@ -318,14 +338,43 @@ class _FilterMenu extends StatelessWidget {
         backgroundColor: AppColors.primary,
         child: const Icon(Icons.filter_list_rounded),
       ),
-      onSelected: onChanged,
+      onSelected: (choice) {
+        switch (choice) {
+          case _Filter.archived:
+            onChanged(!showArchived);
+          case _Filter.duplicates:
+            onDuplicatesChanged(preventDuplicates == false);
+        }
+      },
       itemBuilder: (_) => [
         CheckedPopupMenuItem(
-          value: !showArchived,
+          value: _Filter.archived,
           checked: showArchived,
           enabled: enabled,
           child: const Text('Show archived'),
         ),
+        if (preventDuplicates != null)
+          CheckedPopupMenuItem(
+            value: _Filter.duplicates,
+            checked: preventDuplicates!,
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Prevent duplicate links'),
+                  SizedBox(height: 4),
+                  Text(
+                    'Block and hide links with the same address and tags in this list.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.mutedForeground,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }

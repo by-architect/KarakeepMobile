@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 
 import '../../../../core/error/failure.dart';
@@ -74,42 +76,84 @@ class BookmarksRepositoryImpl implements BookmarksRepository {
     final archived = includeArchived ? null : false;
     // Only sent when it differs from the server's default (newest first).
     final sortOrder = order == SortOrder.oldestFirst ? 'asc' : null;
-    final result = switch (scope) {
-      AllScope() => await _remote.getBookmarks(
-          archived: archived,
-          sortOrder: sortOrder,
-          cursor: cursor,
-          limit: limit,
-        ),
-      FavouritesScope() => await _remote.getBookmarks(
-          favourited: true,
-          archived: archived,
-          sortOrder: sortOrder,
-          cursor: cursor,
-          limit: limit,
-        ),
-      ArchivedScope() => await _remote.getBookmarks(
-          archived: true,
-          sortOrder: sortOrder,
-          cursor: cursor,
-          limit: limit,
-        ),
-      ListScope(:final id) => await _remote.getFilteredBookmarks(
-          listId: id,
-          archived: archived,
-          sortOrder: sortOrder,
-          cursor: cursor,
-          limit: limit,
-        ),
-      TagScope(:final id) => await _remote.getFilteredBookmarks(
-          tagId: id,
-          archived: archived,
-          sortOrder: sortOrder,
-          cursor: cursor,
-          limit: limit,
-        ),
-    };
-    return _toPage(result);
+    switch (scope) {
+      case AllScope() || FavouritesScope() || ArchivedScope():
+        return _toPage(
+          await _remote.getBookmarks(
+            archived: scope is ArchivedScope ? true : archived,
+            favourited: scope is FavouritesScope ? true : null,
+            sortOrder: sortOrder,
+            cursor: cursor,
+            limit: limit,
+          ),
+        );
+      case ListScope() || TagScope():
+        return _toPage(
+          await _remote.getFilteredBookmarks(
+            listId: scope is ListScope ? scope.id : null,
+            tagId: scope is TagScope ? scope.id : null,
+            archived: archived,
+            sortOrder: sortOrder,
+            cursor: cursor,
+            limit: limit,
+          ),
+        );
+      case CategoryScope():
+        return _categoryPage(scope, includeArchived, order, cursor, limit);
+    }
+  }
+
+  /// List and tag feeds share Karakeep's inclusive (date, id) cursor.
+  /// One extra item per source gives us the first unseen item of the union,
+  /// even when the pages overlap completely.
+  Future<BookmarkPage> _categoryPage(
+    CategoryScope category,
+    bool includeArchived,
+    SortOrder order,
+    String? cursor,
+    int limit,
+  ) async {
+    final size = limit.clamp(1, _countPageSize - 1);
+    final sources = <BookmarkScope>[
+      for (final MapEntry(:key, :value) in category.lists.entries)
+        ListScope(id: key, name: value, icon: ''),
+      for (final MapEntry(:key, :value) in category.tags.entries)
+        TagScope(id: key, name: value),
+    ];
+    final byId = <String, Bookmark>{};
+    Future<void> loadSource(BookmarkScope source) async {
+      try {
+        final page = await _guard(
+          () => _page(source, includeArchived, order, cursor, size + 1),
+        );
+        for (final b in page.bookmarks) {
+          byId[b.id] = b;
+        }
+      } on NotFoundFailure {
+        // A list deleted on another device shouldn't break the other sources.
+      }
+    }
+
+    // Bound parallel requests even for a category with many tags.
+    for (var i = 0; i < sources.length; i += 4) {
+      await Future.wait(sources.skip(i).take(4).map(loadSource));
+    }
+    final sorted = byId.values.toList()
+      ..sort((a, b) {
+        final date = a.createdAt.compareTo(b.createdAt);
+        if (date == 0) return b.id.compareTo(a.id);
+        return order == SortOrder.oldestFirst ? date : -date;
+      });
+    final next = sorted.elementAtOrNull(size);
+    return BookmarkPage(
+      bookmarks: sorted.take(size).toList(),
+      nextCursor: next == null
+          ? null
+          : jsonEncode({
+              'id': next.id,
+              'createdAt': next.createdAt.toUtc().toIso8601String(),
+            }),
+    );
   }
 
   BookmarkPage _toPage(
@@ -214,11 +258,21 @@ class BookmarksRepositoryImpl implements BookmarksRepository {
 
   @override
   Future<String?> getReaderHtml(String id) => _guard(() async {
-        final json = await _remote.getBookmark(id, includeContent: true);
-        final content = json['content'];
-        final html = content is Map ? content['htmlContent'] as String? : null;
-        return (html == null || html.trim().isEmpty) ? null : html;
-      });
+    final json = await _remote.getBookmark(id, includeContent: true);
+    final content = json['content'];
+    final html = content is Map ? content['htmlContent'] as String? : null;
+    return (html == null || html.trim().isEmpty) ? null : html;
+  });
+
+  @override
+  Future<Bookmark?> findLink(String url) => _read(() async {
+    final id = await _remote.checkUrl(url);
+    if (id == null) return null;
+    // check-url also matches other fragments and trailing slashes. The
+    // create endpoint reuses a bookmark only for the exact address.
+    final b = BookmarkJson.bookmark(await _remote.getBookmark(id));
+    return b.content is LinkContent && b.url == url ? b : null;
+  });
 
   @override
   Future<Bookmark> createLink(String url) => _write(

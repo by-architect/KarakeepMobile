@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../bookmarks_providers.dart';
+import '../../domain/duplicate_links.dart';
 import '../../domain/entities/bookmark.dart';
 import '../../domain/entities/bookmark_scope.dart';
 import '../../domain/feed_rules.dart';
@@ -40,7 +41,13 @@ class SearchViewModel extends Notifier<SearchState> with BookmarkFeedHost {
   List<Bookmark> get items => state.results;
 
   @override
-  set items(List<Bookmark> value) => state = state.copyWith(results: value);
+  set items(List<Bookmark> value) => state = state.copyWith(
+    results: _preventDuplicates ? uniqueLinks(value) : value,
+  );
+
+  bool get _preventDuplicates =>
+      state.within is ListScope &&
+      ref.read(homeFeedViewModelProvider).preventDuplicates;
 
   @override
   bool get isActive => ref.mounted;
@@ -79,11 +86,11 @@ class SearchViewModel extends Notifier<SearchState> with BookmarkFeedHost {
     }
     state = state.copyWith(status: SearchStatus.loading, error: () => null);
     try {
-      final page = await _repo.search(_query());
+      final page = await _page(generation);
       if (!_current(generation)) return;
       state = state.copyWith(
         status: SearchStatus.ready,
-        results: _visible(page),
+        results: page.bookmarks,
         nextCursor: () => page.nextCursor,
         loadingMore: false,
       );
@@ -101,10 +108,10 @@ class SearchViewModel extends Notifier<SearchState> with BookmarkFeedHost {
     final generation = _generation;
     state = state.copyWith(loadingMore: true);
     try {
-      final page = await _repo.search(_query(), cursor: cursor);
+      final page = await _page(generation, cursor: cursor);
       if (!_current(generation)) return;
       state = state.copyWith(
-        results: [...state.results, ..._visible(page)],
+        results: [...state.results, ...page.bookmarks],
         nextCursor: () => page.nextCursor,
         loadingMore: false,
       );
@@ -132,13 +139,19 @@ class SearchViewModel extends Notifier<SearchState> with BookmarkFeedHost {
     textChanged(text.isEmpty ? '$token ' : '$text $token ');
   }
 
-  /// Leaves out items whose delete is still waiting out its Undo.
-  List<Bookmark> _visible(BookmarkPage page) {
-    final actions = ref.read(bookmarkActionsProvider);
-    return [
-      for (final b in page.bookmarks)
-        if (!actions.isBeingDeleted(b.id)) b,
-    ];
+  Future<BookmarkPage> _page(int generation, {String? cursor}) {
+    if (state.within case CategoryScope(isEmpty: true)) {
+      return Future.value(const BookmarkPage(bookmarks: []));
+    }
+    final query = _query();
+    return visiblePage(
+      isBeingDeleted: ref.read(bookmarkActionsProvider).isBeingDeleted,
+      current: () => _current(generation),
+      preventDuplicates: _preventDuplicates,
+      previous: cursor == null ? const [] : items,
+      cursor: cursor,
+      fetch: (next) => _repo.search(query, cursor: next),
+    );
   }
 
   String _query() => buildSearchQuery(

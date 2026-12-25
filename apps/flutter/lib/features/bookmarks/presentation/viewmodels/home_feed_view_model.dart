@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../bookmarks_providers.dart';
+import '../../domain/duplicate_links.dart';
 import '../../domain/entities/bookmark.dart';
 import '../../domain/entities/bookmark_scope.dart';
 import '../../domain/entities/sort_order.dart';
@@ -28,9 +29,12 @@ class HomeFeedViewModel extends Notifier<HomeFeedState>
   HomeFeedState build() {
     final prefs = ref.watch(homePreferencesProvider);
     final account = ref.watch(accountKeyProvider);
+    final scope = prefs.lastScope(account) ?? const AllScope();
     Future.microtask(_loadFirstPage);
     return HomeFeedState(
-      scope: prefs.lastScope(account) ?? const AllScope(),
+      scope: scope,
+      preventDuplicates:
+          scope is ListScope && prefs.preventDuplicates(account, scope.id),
       showArchived: prefs.showArchived,
       sort: prefs.sort,
     );
@@ -42,7 +46,9 @@ class HomeFeedViewModel extends Notifier<HomeFeedState>
   List<Bookmark> get items => state.bookmarks;
 
   @override
-  set items(List<Bookmark> value) => state = state.copyWith(bookmarks: value);
+  set items(List<Bookmark> value) => state = state.copyWith(
+    bookmarks: state.preventDuplicates ? uniqueLinks(value) : value,
+  );
 
   @override
   bool get isActive => ref.mounted;
@@ -58,16 +64,31 @@ class HomeFeedViewModel extends Notifier<HomeFeedState>
       );
 
   @override
+  void removedTag(String tagId, Bookmark bookmark) {
+    if (state.scope case CategoryScope(:final lists, :final tags)
+        when lists.isNotEmpty &&
+            tags.containsKey(tagId) &&
+            !bookmark.tags.any((t) => tags.containsKey(t.id))) {
+      // If the last matching tag was removed, a selected list might
+      // still contain this bookmark.
+      refresh();
+    }
+  }
+
+  @override
   void removedFromList(String listId, String bookmarkId) {
     if (state.scope case ListScope(:final id) when id == listId) {
       remove(bookmarkId);
+    } else if (state.scope case CategoryScope(:final lists)
+        when lists.containsKey(listId)) {
+      refresh(); // The item might still match another source.
     }
   }
 
   // ── Scope, order & filter ─────────────────────────────────────────────
 
   Future<void> selectScope(BookmarkScope scope) async {
-    if (scope == state.scope) return;
+    if (scope == state.scope && scope is! CategoryScope) return;
     state = _fresh(scope: scope);
     await Future.wait([_prefs.setLastScope(_account, scope), _loadFirstPage()]);
   }
@@ -76,6 +97,16 @@ class HomeFeedViewModel extends Notifier<HomeFeedState>
     if (value == state.showArchived) return;
     state = _fresh(showArchived: value);
     await Future.wait([_prefs.setShowArchived(value), _loadFirstPage()]);
+  }
+
+  Future<void> setPreventDuplicates(bool value) async {
+    final scope = state.scope;
+    if (scope is! ListScope || value == state.preventDuplicates) return;
+    state = _fresh().copyWith(preventDuplicates: value);
+    await Future.wait([
+      _prefs.setPreventDuplicates(_account, scope.id, value),
+      _loadFirstPage(),
+    ]);
   }
 
   Future<void> setSort(FeedSort value) async {
@@ -100,12 +131,14 @@ class HomeFeedViewModel extends Notifier<HomeFeedState>
     BookmarkScope? scope,
     bool? showArchived,
     FeedSort? sort,
-  }) =>
-      HomeFeedState(
-        scope: scope ?? state.scope,
-        showArchived: showArchived ?? state.showArchived,
-        sort: sort ?? state.sort,
-      );
+  }) => HomeFeedState(
+    scope: scope ?? state.scope,
+    preventDuplicates: scope == null
+        ? state.preventDuplicates
+        : scope is ListScope && _prefs.preventDuplicates(_account, scope.id),
+    showArchived: showArchived ?? state.showArchived,
+    sort: sort ?? state.sort,
+  );
 
   /// Pull-to-refresh: keeps current items on screen until the new page lands.
   Future<void> refresh() => _loadFirstPage(keepItems: true);
@@ -115,14 +148,32 @@ class HomeFeedViewModel extends Notifier<HomeFeedState>
     return _loadFirstPage();
   }
 
-  /// A fresh page without items whose delete is still waiting out its Undo:
-  /// the server has them until then.
-  List<Bookmark> _visible(BookmarkPage page) {
-    final actions = ref.read(bookmarkActionsProvider);
-    return [
-      for (final b in page.bookmarks)
-        if (!actions.isBeingDeleted(b.id)) b,
-    ];
+  Future<BookmarkPage> _page(int generation, {String? cursor}) {
+    final scope = state.scope;
+    final sort = state.sort;
+    final archived = state.showArchived;
+    return visiblePage(
+      isBeingDeleted: ref.read(bookmarkActionsProvider).isBeingDeleted,
+      current: () => ref.mounted && generation == _generation,
+      preventDuplicates: state.preventDuplicates,
+      previous: cursor == null ? const [] : items,
+      cursor: cursor,
+      fetch: (next) async {
+        if (sort.byServer) {
+          return _repo.getBookmarks(
+            scope,
+            includeArchived: archived,
+            order: sort.serverOrder,
+            cursor: next,
+          );
+        }
+        final all = await _repo.getAllBookmarks(
+          scope,
+          includeArchived: archived,
+        );
+        return BookmarkPage(bookmarks: sortLocally(all, sort));
+      },
+    );
   }
 
   Future<void> _loadFirstPage({bool keepItems = false}) async {
@@ -138,27 +189,11 @@ class HomeFeedViewModel extends Notifier<HomeFeedState>
       );
     }
     try {
-      final sort = state.sort;
-      // Title and website: the server can't sort by them, so get it all.
-      final page = sort.byServer
-          ? await _repo.getBookmarks(
-              scope,
-              includeArchived: state.showArchived,
-              order: sort.serverOrder,
-            )
-          : BookmarkPage(
-              bookmarks: sortLocally(
-                await _repo.getAllBookmarks(
-                  scope,
-                  includeArchived: state.showArchived,
-                ),
-                sort,
-              ),
-            );
+      final page = await _page(generation);
       if (!ref.mounted || generation != _generation) return;
       state = state.copyWith(
         status: FeedStatus.ready,
-        bookmarks: _visible(page),
+        bookmarks: page.bookmarks,
         nextCursor: () => page.nextCursor,
         error: () => null,
         loadMoreError: () => null,
@@ -189,15 +224,10 @@ class HomeFeedViewModel extends Notifier<HomeFeedState>
     final generation = _generation;
     state = state.copyWith(loadingMore: true, loadMoreError: () => null);
     try {
-      final page = await _repo.getBookmarks(
-        state.scope,
-        includeArchived: state.showArchived,
-        order: state.sort.serverOrder,
-        cursor: cursor,
-      );
+      final page = await _page(generation, cursor: cursor);
       if (!ref.mounted || generation != _generation) return;
       state = state.copyWith(
-        bookmarks: [...state.bookmarks, ..._visible(page)],
+        bookmarks: [...state.bookmarks, ...page.bookmarks],
         nextCursor: () => page.nextCursor,
         loadingMore: false,
       );

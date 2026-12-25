@@ -185,12 +185,13 @@ class _Filters extends StatelessWidget {
   }
 
   static String _scopeLabel(BookmarkScope scope) => switch (scope) {
-        AllScope() => 'All bookmarks',
-        FavouritesScope() => 'Favorites',
-        ArchivedScope() => 'Archived',
-        ListScope(:final icon, :final name) => '$icon $name',
-        TagScope(:final name) => '#$name',
-      };
+    AllScope() => 'All bookmarks',
+    FavouritesScope() => 'Favorites',
+    ArchivedScope() => 'Archived',
+    ListScope(:final icon, :final name) => '$icon $name',
+    TagScope(:final name) => '#$name',
+    CategoryScope(:final name) => name,
+  };
 }
 
 /// Shown before typing: the query syntax, tappable.

@@ -65,4 +65,40 @@ void main() {
     expect(prefs.lastScope('a'), const FavouritesScope());
     expect(prefs.lastScope('b'), isNull);
   });
+
+  test(
+    'list protection is on by default and remembers only this account and list',
+    () async {
+      final first = await launch();
+      expect(first.preventDuplicates('a', 'L1'), isTrue);
+      await first.setPreventDuplicates('a', 'L1', false);
+      final second = await launch();
+      expect(second.preventDuplicates('a', 'L1'), isFalse);
+      expect(second.preventDuplicates('a', 'L2'), isTrue);
+      expect(second.preventDuplicates('b', 'L1'), isTrue);
+    },
+  );
+
+  test(
+    'restores the current category by ID and never restores a deleted one',
+    () async {
+      final first = await launch();
+      const category = CategoryScope(
+        id: 'c',
+        name: 'Reading',
+        lists: {'1': 'Books'},
+        tags: {'1': 'later'},
+      );
+      await first.setCategories('a', [category]);
+      await first.setLastScope('a', category);
+      final second = await launch();
+      expect(second.categories('b'), isEmpty);
+      final restored = second.lastScope('a')! as CategoryScope;
+      expect(restored.name, 'Reading');
+      expect(restored.lists, {'1': 'Books'});
+      expect(restored.tags, {'1': 'later'});
+      await second.setCategories('a', []);
+      expect((await launch()).lastScope('a'), isNull);
+    },
+  );
 }

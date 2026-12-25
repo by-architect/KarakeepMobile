@@ -12,6 +12,17 @@ abstract interface class HomePreferencesRepository {
   FeedSort get sort;
   Future<void> setSort(FeedSort value);
 
+  /// On by default. Affects this list on this device only.
+  bool preventDuplicates(String accountKey, String listId);
+  Future<void> setPreventDuplicates(
+    String accountKey,
+    String listId,
+    bool value,
+  );
+
+  List<CategoryScope> categories(String accountKey);
+  Future<void> setCategories(String accountKey, List<CategoryScope> value);
+
   /// Last selected scope for the account, or null.
   BookmarkScope? lastScope(String accountKey);
   Future<void> setLastScope(String accountKey, BookmarkScope scope);

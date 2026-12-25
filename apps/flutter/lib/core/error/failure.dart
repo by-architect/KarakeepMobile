@@ -44,6 +44,11 @@ final class NotFoundFailure extends Failure {
   const NotFoundFailure([super.message = 'This item no longer exists.']);
 }
 
+final class DuplicateLinkFailure extends Failure {
+  const DuplicateLinkFailure()
+    : super('This list already has this link with the same tags.');
+}
+
 final class UnauthorizedFailure extends Failure {
   const UnauthorizedFailure([super.message = 'You’re not signed in.']);
 }

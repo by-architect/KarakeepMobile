@@ -148,6 +148,33 @@ void main() {
     expect(state().hasMore, isFalse);
   });
 
+  test('a page of repeats does not strand the next unique link', () async {
+    final copies = [
+      for (var i = 0; i < 4; i++) link('$i', url: 'https://same.org'),
+      link('last'),
+    ];
+    repo.items[reading.key] = copies;
+    repo.items['all'] = copies;
+    await start();
+    expect(state().bookmarks, hasLength(2)); // All keeps both.
+    await vm().selectScope(reading);
+    expect(state().bookmarks.single.id, '0');
+    await vm().loadMore();
+    expect(state().bookmarks.map((b) => b.id), ['0', 'last']);
+    expect(state().hasMore, isFalse);
+    await vm().setSort(const FeedSort(field: SortField.title, reversed: true));
+    expect(state().bookmarks.map((b) => b.id), ['last', '3']);
+    await vm().setPreventDuplicates(false);
+    expect(state().bookmarks, hasLength(5));
+    await vm().selectScope(
+      const ListScope(id: 'other', name: 'Elsewhere', icon: ''),
+    );
+    expect(state().preventDuplicates, isTrue);
+    await vm().selectScope(reading);
+    expect(state().preventDuplicates, isFalse);
+    expect(state().bookmarks, hasLength(5));
+  });
+
   test('a remembered list that was deleted falls back to All', () async {
     prefs.scopes[account] = reading;
     repo.missing.add(reading.key);
