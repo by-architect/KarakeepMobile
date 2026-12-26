@@ -1,7 +1,7 @@
 name: linkstow
 description: "Linkstow — an unofficial mobile client for self-hosted Karakeep."
 publish_to: 'none'
-version: 2.0.0+7
+version: 2.0.1+65
 
 environment:
   sdk: ^3.13.0
