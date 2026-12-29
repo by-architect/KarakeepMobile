@@ -7,11 +7,14 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
-  Future<SettingsLocalDataSource> launch() async => SettingsLocalDataSource(
-    await SharedPreferencesWithCache.create(
+  Future<SettingsLocalDataSource> launch() async {
+    final prefs = await SharedPreferencesWithCache.create(
       cacheOptions: const SharedPreferencesWithCacheOptions(),
-    ),
-  );
+    );
+    final settings = SettingsLocalDataSource(prefs);
+    await settings.initializeMediaLayout();
+    return settings;
+  }
 
   setUp(() {
     SharedPreferencesAsyncPlatform.instance =
@@ -24,13 +27,23 @@ void main() {
       final s = await launch();
       expect(s.linkOpenMode, LinkOpenMode.inAppBrowser);
       expect(s.viewerMode, ViewerMode.browser);
-      expect(s.mediaLayout, MediaLayout.automatic);
+      expect(s.mediaLayout, MediaLayout.reels);
       expect(s.autoArchiveReels, isFalse);
       expect(s.orientation, OrientationMode.system);
       expect(s.swipeRight, SwipeAction.archive);
       expect(s.swipeLeft, SwipeAction.favourite);
     },
   );
+
+  test('upgrades keep the old default and every explicit layout', () async {
+    await SharedPreferencesAsync().setString('home.sort', 'title');
+    final settings = await launch();
+    expect(settings.mediaLayout, MediaLayout.automatic);
+    for (final layout in MediaLayout.values) {
+      await settings.setMediaLayout(layout);
+      expect((await launch()).mediaLayout, layout);
+    }
+  });
 
   test('choices survive a relaunch', () async {
     final first = await launch();

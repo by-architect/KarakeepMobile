@@ -198,7 +198,7 @@ class SettingsScreen extends ConsumerWidget {
               SwitchListTile(
                 title: const Text('Reels mode'),
                 subtitle: const Text(
-                  'Swipe down for the next photo or video. Swipe up to go back.',
+                  'Swipe up for the next photo or video in list order. Swipe down to go back.',
                   style: TextStyle(
                     fontSize: 13,
                     color: AppColors.mutedForeground,

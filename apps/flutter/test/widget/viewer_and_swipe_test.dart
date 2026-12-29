@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linkstow/app.dart';
@@ -11,6 +12,7 @@ import 'package:linkstow/features/auth/domain/entities/session.dart';
 import 'package:linkstow/features/bookmarks/bookmarks_providers.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/bookmark.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/bookmark_list.dart';
+import 'package:linkstow/features/bookmarks/domain/entities/sort_order.dart';
 import 'package:linkstow/features/bookmarks/domain/media_link.dart';
 import 'package:linkstow/features/bookmarks/domain/repositories/media_repository.dart';
 import 'package:linkstow/features/bookmarks/presentation/widgets/bookmark_image.dart';
@@ -142,7 +144,7 @@ void main() {
       archived: archived,
     );
 
-    Future<void> swipeReel(WidgetTester tester, {bool down = true}) async {
+    Future<void> swipeReel(WidgetTester tester, {bool down = false}) async {
       await tester.fling(
         find.byType(PageView).first,
         Offset(0, down ? 530 : -530),
@@ -151,10 +153,76 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    for (final reversed in [false, true]) {
+      testWidgets(
+        'Reels follows title order (reversed: $reversed) and Back closes it',
+        (tester) async {
+          installPlayer();
+          prefs.sort = FeedSort(field: SortField.title, reversed: reversed);
+          bookmarks.items['all'] = [
+            clip('b'),
+            clip('c'),
+            link('gap'),
+            clip('a'),
+          ];
+          await pumpSignedIn(tester);
+          await tester.tap(find.text('Clip b'));
+          await tester.pumpAndSettle();
+          expect(find.text('Reels'), findsOneWidget);
+          expect(find.text('2 / 3'), findsOneWidget);
+          await swipeReel(tester);
+          expect(find.text(reversed ? 'Clip a' : 'Clip c'), findsOneWidget);
+          await swipeReel(tester, down: true);
+          expect(find.text('Clip b'), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(find.text('All bookmarks'), findsOneWidget);
+          expect(find.byType(PageView), findsNothing);
+          expect(settings.mediaLayout, MediaLayout.reels);
+        },
+      );
+    }
+
+    testWidgets('Back after switching to Reels restores the search results', (
+      tester,
+    ) async {
+      installPlayer();
+      settings.mediaLayout = MediaLayout.standard;
+      bookmarks.searchResults['clips -is:archived'] = [
+        clip('y'),
+        link('gap'),
+        clip('x'),
+      ];
+      await pumpSignedIn(tester);
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'clips');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Clip y'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Maximize options'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(CheckedPopupMenuItem<MediaLayout>, 'Reels'),
+      );
+      await tester.pumpAndSettle();
+      await swipeReel(tester);
+      expect(find.text('Clip x'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('clips'), findsOneWidget);
+      expect(find.text('Clip y'), findsOneWidget);
+      expect(find.text('Clip x'), findsOneWidget);
+      expect(find.byType(PageView), findsNothing);
+      expect(settings.mediaLayout, MediaLayout.reels);
+    });
+
     testWidgets(
       'Reels keeps the chosen bookmark, skips articles, loops, and switches back',
       (tester) async {
         final player = installPlayer();
+        settings.mediaLayout = MediaLayout.automatic;
         bookmarks.items['all'] = [
           link('before'),
           clip('a'),
@@ -183,7 +251,7 @@ void main() {
         await swipeReel(tester);
         expect(find.text('Clip b'), findsOneWidget);
         expect(player.sources.last.uri, 'https://example.org/b.mp4');
-        await swipeReel(tester, down: false);
+        await swipeReel(tester, down: true);
         expect(find.text('Clip a'), findsOneWidget);
         expect(bookmarks.items['all']!.any((b) => b.archived), isFalse);
         await tester.tap(find.byTooltip('Maximize options'));
@@ -263,7 +331,7 @@ void main() {
         await pumpSignedIn(tester);
         await tester.tap(find.text('Clip a'));
         await tester.pumpAndSettle();
-        await tester.drag(find.byType(PageView), const Offset(0, 70));
+        await tester.drag(find.byType(PageView), const Offset(0, -70));
         await tester.pumpAndSettle();
         expect(bookmarks.items['all']!.first.archived, isFalse);
         await swipeReel(tester);
@@ -281,6 +349,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(bookmarks.items['all']!.last.archived, isFalse);
         expect(settings.mediaLayout, MediaLayout.reels);
+        expect(find.text('All bookmarks'), findsOneWidget);
         expect(find.text('Clip c'), findsOneWidget);
       },
     );
@@ -362,7 +431,7 @@ void main() {
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 500));
           await tester.pump();
-          await tester.fling(find.byType(PageView), const Offset(0, 530), 1800);
+          await tester.fling(find.byType(PageView), const Offset(0, -530), 1800);
           await tester.pump();
           await tester.pump(const Duration(seconds: 1));
           expect(find.text('Clip a'), findsNothing);
@@ -386,6 +455,7 @@ void main() {
       'plays only the visible video and keeps controls in full screen',
       (tester) async {
         final player = installPlayer();
+        settings.mediaLayout = MediaLayout.automatic;
         const url = 'https://example.org/video.mp4';
         bookmarks.items['all'] = [mediaLinkBookmark(url), link('b')];
         await pumpSignedIn(tester);
@@ -427,9 +497,25 @@ void main() {
       },
     );
 
+    List<Object?> watchRotations(WidgetTester tester) {
+      final rotations = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemChrome.setPreferredOrientations') {
+          rotations.add(call.arguments);
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      return rotations;
+    }
+
     testWidgets('Reels keeps rotation and actions usable on short screens', (
       tester,
     ) async {
+      final rotations = watchRotations(tester);
       final player = installPlayer();
       settings
         ..mediaLayout = MediaLayout.reels
@@ -438,17 +524,18 @@ void main() {
       await pumpSignedIn(tester);
       await tester.tap(find.text('Clip a'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Device orientation'));
+      await tester.tap(find.byTooltip('Rotate to landscape'));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(CheckedPopupMenuItem<OrientationMode>, 'Landscape'),
-      );
-      await tester.pumpAndSettle();
-      expect(settings.orientation, OrientationMode.landscape);
+      expect(settings.orientation, OrientationMode.system);
+      expect(rotations.last, [
+        'DeviceOrientation.landscapeLeft',
+        'DeviceOrientation.landscapeRight',
+      ]);
       tester.view.physicalSize = const Size(1920, 960);
       await tester.pumpAndSettle();
       expect(player.sources, hasLength(1));
       await swipeReel(tester);
+      expect(rotations, hasLength(2));
       expect(find.text('Clip b'), findsOneWidget);
       expect(find.text('Undo').hitTestable(), findsOneWidget);
       expect(tester.getRect(find.text('Undo')).right, lessThan(332));
@@ -460,7 +547,45 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Rotate to portrait'));
+      await tester.pumpAndSettle();
+      expect(rotations.last, ['DeviceOrientation.portraitUp']);
+      expect(settings.orientation, OrientationMode.system);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('All bookmarks'), findsOneWidget);
+      expect(rotations.last, isEmpty);
     });
+
+    testWidgets(
+      'rotation toggles from the current view and restores Settings',
+      (tester) async {
+        final rotations = watchRotations(tester);
+        settings.orientation = OrientationMode.landscape;
+        await pumpSignedIn(tester);
+        tester.view.physicalSize = const Size(1920, 960);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Article a'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Rotate to portrait'));
+        await tester.pumpAndSettle();
+        expect(rotations.last, ['DeviceOrientation.portraitUp']);
+        tester.view.physicalSize = const Size(1179, 2556);
+        await tester.pumpAndSettle();
+        await tester.fling(
+          find.text('page a browser'),
+          const Offset(-250, 0),
+          1500,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('page b browser'), findsOneWidget);
+        expect(rotations, hasLength(2));
+        expect(settings.orientation, OrientationMode.landscape);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(rotations.last, rotations.first);
+      },
+    );
 
     testWidgets('a playlist with no standalone download explains why', (
       tester,
@@ -670,6 +795,7 @@ void main() {
     testWidgets(
       'a single photo only swipes to a bookmark outside full screen',
       (tester) async {
+        settings.mediaLayout = MediaLayout.automatic;
         final photo = await testPhoto(tester, 'single');
         bookmarks.items['all'] = [
           mediaLinkBookmark(photo.url.toString()),
@@ -702,6 +828,7 @@ void main() {
     testWidgets('gallery pages swipe within their bookmark and zoom', (
       tester,
     ) async {
+      settings.mediaLayout = MediaLayout.automatic;
       final photos = [
         await testPhoto(tester, 'a'),
         await testPhoto(tester, 'b'),
@@ -786,6 +913,7 @@ void main() {
 
     testWidgets('download follows the current gallery item and uses the selected folder',
         (tester) async {
+      settings.mediaLayout = MediaLayout.automatic;
       final downloads = _Downloads();
       settings.downloads = const DownloadPreferences(
         folder: (id: 'tree1', name: 'Photos'),
@@ -878,6 +1006,7 @@ void main() {
 
     testWidgets('a non-media Reddit post and Reader preference use ordinary pages',
         (tester) async {
+      settings.mediaLayout = MediaLayout.automatic;
       bookmarks.items['all'] = [mediaLinkBookmark('https://reddit.com/comments/abc')];
       await pumpSignedIn(tester, media: []);
       await tester.tap(find.text('Public post'));

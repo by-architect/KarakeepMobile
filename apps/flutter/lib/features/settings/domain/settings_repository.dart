@@ -19,8 +19,8 @@ enum ViewerMode {
   reader,
 }
 
-/// Before a choice is made, single videos open full screen and photos
-/// and galleries open with the toolbar.
+/// New installs use Reels. Automatic opens single videos full screen and
+/// photos and galleries with the toolbar.
 enum MediaLayout { automatic, standard, fullScreen, reels }
 
 enum OrientationMode { system, portrait, landscape }

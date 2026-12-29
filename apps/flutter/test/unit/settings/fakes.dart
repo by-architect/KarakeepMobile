@@ -9,7 +9,7 @@ class InMemorySettings implements SettingsRepository {
   @override
   ViewerMode viewerMode = ViewerMode.browser;
   @override
-  MediaLayout mediaLayout = MediaLayout.automatic;
+  MediaLayout mediaLayout = MediaLayout.reels;
   @override
   bool autoArchiveReels = false;
   @override

@@ -942,8 +942,6 @@ void main() {
     await tester.scrollUntilVisible(orientation, 240);
     await Scrollable.ensureVisible(tester.element(orientation), alignment: .5);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Reels mode'));
-    await tester.pumpAndSettle();
     expect(settings.mediaLayout, MediaLayout.reels);
     expect(settings.autoArchiveReels, isFalse);
     await tester.tap(find.text('Auto-archive seen reels'));
@@ -963,6 +961,9 @@ void main() {
     expect(settings.orientation, OrientationMode.system);
     expect(rotations.last, isEmpty);
     expect(settings.mediaLayout, MediaLayout.automatic);
+    await tester.tap(find.text('Reels mode'));
+    await tester.pumpAndSettle();
+    expect(settings.mediaLayout, MediaLayout.reels);
   });
 
   testWidgets('downloads can ask, reuse a chosen folder, or forget it', (

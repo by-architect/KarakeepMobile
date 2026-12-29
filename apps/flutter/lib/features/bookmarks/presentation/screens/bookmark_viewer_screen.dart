@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../settings/domain/settings_repository.dart';
+import '../../../settings/presentation/device_orientation.dart';
 import '../../../settings/presentation/settings_view_model.dart';
 import '../../bookmarks_providers.dart';
 import '../../domain/entities/bookmark.dart';
@@ -23,7 +24,7 @@ import '../widgets/media_download_button.dart';
 import '../widgets/viewer_actions.dart';
 
 /// Reads bookmarks one at a time, in the order of the feed they were opened
-/// from. Swipe left/right, or down/up in Reels. The toolbar acts on the one
+/// from. Swipe left/right, or up/down in Reels. The toolbar acts on the one
 /// shown. Items the feed drops (e.g. archived while archived are hidden)
 /// disappear here too and the next one slides in — from the server's next
 /// page when the loaded ones run out. Closes when nothing is left.
@@ -55,6 +56,7 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
   _View? _viewOverride;
   bool _reels = false;
   bool _minimized = false;
+  OrientationMode? _restoreOrientation;
   String? _readyId;
   String? _leavingId;
   String? _waitingForNextPage;
@@ -95,8 +97,17 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
 
   @override
   void dispose() {
+    if (_restoreOrientation case final mode?) applyOrientation(mode);
     _pages.dispose();
     super.dispose();
+  }
+
+  void _rotate(bool portrait) {
+    // Keep the override across swipes, layout changes and the original page.
+    _restoreOrientation ??= ref.read(settingsViewModelProvider).orientation;
+    applyOrientation(
+      portrait ? OrientationMode.landscape : OrientationMode.portrait,
+    );
   }
 
   void _onPageChanged(int index, List<Bookmark> items) {
@@ -293,6 +304,12 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
             fullscreen: fullscreen,
           )
         : null;
+    final portrait = MediaQuery.orientationOf(context) == Orientation.portrait;
+    final rotate = IconButton(
+      tooltip: portrait ? 'Rotate to landscape' : 'Rotate to portrait',
+      icon: const Icon(Icons.screen_rotation_rounded),
+      onPressed: () => _rotate(portrait),
+    );
     final controls = MediaControls(
       layout: _reels
           ? MediaLayout.reels
@@ -406,16 +423,12 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
           );
 
     final viewer = PopScope(
-      canPop: !fullscreen,
+      canPop: _reels || !fullscreen,
       onPopInvokedWithResult: (didPop, _) {
-        // Back temporarily reveals the toolbar. Explicit layout choices
-        // are remembered for the next bookmark.
-        if (!didPop && fullscreen) {
-          setState(() {
-            _minimized = true;
-            _reels = false;
-            _leavingId = _waitingForNextPage = null;
-          });
+        // Reels goes straight back to its feed. A standalone full-screen
+        // player still reveals the toolbar on the first Back.
+        if (!didPop && fullscreen && !_reels) {
+          setState(() => _minimized = true);
         }
       },
       child: Scaffold(
@@ -439,7 +452,11 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
                         offerMedia: link != null,
                         onMode: selectView,
                       ),
-                actions: [?download, if (hasMedia) controls],
+                actions: [
+                  ?download,
+                  if (hasMedia || current?.url != null) rotate,
+                  if (hasMedia) controls,
+                ],
               ),
         body: SafeArea(
           child: Stack(
@@ -450,7 +467,6 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
                 child: PageView.builder(
                   controller: _pages,
                   scrollDirection: _reels ? Axis.vertical : Axis.horizontal,
-                  reverse: _reels,
                   // An unzoomed photo forwards drags to the right pager.
                   physics:
                       (_reels
@@ -481,7 +497,7 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
                   child: Material(
                     color: Colors.black54,
                     borderRadius: BorderRadius.circular(26),
-                    child: Row(children: [?download, controls]),
+                    child: Row(children: [?download, rotate, controls]),
                   ),
                 ),
             ],

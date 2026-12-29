@@ -1,11 +1,10 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/config/app_config.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
-import 'features/settings/domain/settings_repository.dart';
+import 'features/settings/presentation/device_orientation.dart';
 import 'features/settings/presentation/settings_view_model.dart';
 
 class App extends ConsumerStatefulWidget {
@@ -22,14 +21,7 @@ class _AppState extends ConsumerState<App> {
     // Apply the stored orientation on launch, and only when it changes.
     ref.listenManual(
       settingsViewModelProvider.select((s) => s.orientation),
-      (_, mode) => SystemChrome.setPreferredOrientations(switch (mode) {
-        OrientationMode.system => const [],
-        OrientationMode.portrait => const [DeviceOrientation.portraitUp],
-        OrientationMode.landscape => const [
-          DeviceOrientation.landscapeLeft,
-          DeviceOrientation.landscapeRight,
-        ],
-      }),
+      (_, mode) => applyOrientation(mode),
       fireImmediately: true,
     );
   }

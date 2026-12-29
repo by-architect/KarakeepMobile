@@ -18,6 +18,16 @@ class SettingsLocalDataSource implements SettingsRepository {
 
   final SharedPreferencesWithCache _prefs;
 
+  /// Record the first layout before the home screen writes any preferences.
+  /// Existing installs without a layout used the automatic player.
+  Future<void> initializeMediaLayout() async {
+    if (_prefs.containsKey(_mediaLayoutKey)) return;
+    final existing = _prefs.keys.any(
+      (key) => key.startsWith('home.') || key.startsWith('settings.'),
+    );
+    await setMediaLayout(existing ? MediaLayout.automatic : MediaLayout.reels);
+  }
+
   @override
   LinkOpenMode get linkOpenMode {
     final name = _prefs.getString(_linkOpenModeKey);
@@ -39,7 +49,7 @@ class SettingsLocalDataSource implements SettingsRepository {
 
   @override
   MediaLayout get mediaLayout =>
-      _read(_mediaLayoutKey, MediaLayout.values, MediaLayout.automatic);
+      _read(_mediaLayoutKey, MediaLayout.values, MediaLayout.reels);
 
   @override
   Future<void> setMediaLayout(MediaLayout layout) =>
