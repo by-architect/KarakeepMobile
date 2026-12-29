@@ -205,6 +205,17 @@ class BookmarksRemoteDataSource {
     return response.data!;
   }
 
+  Future<Map<String, Object?>> editList(
+    String id,
+    Map<String, Object?> changes,
+  ) async {
+    final response = await _dio.patch<Map<String, Object?>>(
+      '/api/v1/lists/${Uri.encodeComponent(id)}',
+      data: changes,
+    );
+    return response.data!;
+  }
+
   /// Subscriptions are account-wide. Only Karakeep contacts the publisher.
   Future<List<Object?>> getRssFeeds() async {
     final response = await _dio.get<Map<String, Object?>>('/api/v1/feeds');

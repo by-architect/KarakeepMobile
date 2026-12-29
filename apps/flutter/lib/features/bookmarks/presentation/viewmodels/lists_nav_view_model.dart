@@ -37,24 +37,42 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
     Future.microtask(refresh);
     return ListsNavState(
       counts: prefs.cachedCounts(account),
-      categories: prefs.categories(account),
+      groups: prefs.groups(account),
+      collapsed: prefs.collapsedLists(account),
     );
   }
 
-  Future<CategoryScope> saveCategory({
+  Future<void> toggleList(String id) {
+    final collapsed = {...state.collapsed};
+    if (!collapsed.remove(id)) collapsed.add(id);
+    return _setCollapsed(collapsed);
+  }
+
+  Future<void> _setCollapsed(Set<String> collapsed) async {
+    state = state.copyWith(collapsed: collapsed);
+    try {
+      await ref
+          .read(homePreferencesProvider)
+          .setCollapsedLists(ref.read(accountKeyProvider), collapsed);
+    } on Exception {
+      // Keep the current drawer usable even if the preference cannot be saved.
+    }
+  }
+
+  Future<GroupScope> saveGroup({
     String? id,
     required String name,
     required Set<String> listIds,
     required Set<String> tagIds,
   }) async {
     final title = name.trim();
-    if (title.isEmpty) throw const UnknownFailure('Give the category a name.');
-    if (state.categories.any(
+    if (title.isEmpty) throw const UnknownFailure('Give the group a name.');
+    if (state.groups.any(
       (c) => c.id != id && c.name.toLowerCase() == title.toLowerCase(),
     )) {
-      throw const UnknownFailure('A category with this name already exists.');
+      throw const UnknownFailure('A group with this name already exists.');
     }
-    final category = CategoryScope(
+    final group = GroupScope(
       id: id ?? DateTime.now().microsecondsSinceEpoch.toString(),
       name: title,
       lists: {
@@ -66,44 +84,61 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
           if (tagIds.contains(tag.id)) tag.id: tag.name,
       },
     );
-    if (category.isEmpty) {
+    if (group.isEmpty) {
       throw const UnknownFailure('Choose at least one list or tag.');
     }
-    await _setCategories(
+    await _setGroups(
       [
-        for (final c in state.categories)
+        for (final c in state.groups)
           if (c.id != id) c,
-        category,
+        group,
       ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
     );
-    return category;
+    return group;
   }
 
-  Future<void> deleteCategory(CategoryScope category) =>
-      _setCategories(state.categories.where((c) => c != category).toList());
+  Future<void> deleteGroup(GroupScope group) =>
+      _setGroups(state.groups.where((c) => c != group).toList());
 
-  Future<void> _setCategories(List<CategoryScope> categories) async {
+  Future<void> _setGroups(List<GroupScope> groups) async {
     try {
       await ref
           .read(homePreferencesProvider)
-          .setCategories(ref.read(accountKeyProvider), categories);
-      if (ref.mounted) state = state.copyWith(categories: categories);
+          .setGroups(ref.read(accountKeyProvider), groups);
+      if (ref.mounted) state = state.copyWith(groups: groups);
     } on Exception {
-      throw const UnknownFailure('Couldn’t save categories on this device.');
+      throw const UnknownFailure('Couldn’t save groups on this device.');
     }
   }
 
-  /// A list or tag can belong to several categories. Keep empty categories
+  void _syncListNames() {
+    if (state.groups.isEmpty) return;
+    final names = {for (final e in state.lists) e.list.id: e.list.name};
+    final groups = state.groups.map((g) => g.withListNames(names)).toList();
+    if (!groups.indexed.any((e) => !identical(e.$2, state.groups[e.$1]))) {
+      return;
+    }
+    state = state.copyWith(groups: groups);
+    // A failed local cache write must never make the form repeat a server edit.
+    unawaited(
+      ref
+          .read(homePreferencesProvider)
+          .setGroups(ref.read(accountKeyProvider), groups)
+          .catchError((Object _) {}),
+    );
+  }
+
+  /// A list or tag can belong to several groups. Keep empty groups
   /// editable when their last source goes away.
   Future<void> _removeSource({String? listId, String? tagId}) async {
-    if (!state.categories.any(
+    if (!state.groups.any(
       (c) => c.lists.containsKey(listId) || c.tags.containsKey(tagId),
     )) {
       return;
     }
-    await _setCategories([
-      for (final c in state.categories)
-        CategoryScope(
+    await _setGroups([
+      for (final c in state.groups)
+        GroupScope(
           id: c.id,
           name: c.name,
           lists: {...c.lists}..remove(listId),
@@ -138,29 +173,65 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
     }
   }
 
-  /// Creates a list, shows it at once and reloads the drawer. Throws
-  /// `Failure` for the form.
+  void _checkParent(String? parentId, {String? movingId}) {
+    if (parentId == null) return;
+    if (!state.possibleParents(movingId).any((e) => e.list.id == parentId)) {
+      throw const UnknownFailure('Choose a different parent list.');
+    }
+  }
+
+  /// Both creation and moving a branch reveal the saved list immediately.
+  void _showSavedList(BookmarkList list) {
+    if (!ref.mounted) return;
+    state = state.copyWith(
+      lists: buildTree([
+        for (final e in state.lists)
+          if (e.list.id != list.id) e.list,
+        list,
+      ]),
+    );
+    final collapsed = {...state.collapsed}
+      ..removeAll(state.ancestorsOf(list.id).map((l) => l.id));
+    if (collapsed.length != state.collapsed.length) {
+      unawaited(_setCollapsed(collapsed));
+    }
+    _syncListNames();
+    unawaited(refresh());
+  }
+
   Future<BookmarkList> createList({
     required String name,
     required String icon,
     required ListKind kind,
     String? query,
     String? parentId,
+    String? description,
   }) async {
+    _checkParent(parentId);
     final list = await _repo.createList(
       name: name,
       icon: icon,
       kind: kind,
       query: query,
       parentId: parentId,
+      description: description,
     );
-    if (ref.mounted) {
-      state = state.copyWith(
-        lists: buildTree([for (final e in state.lists) e.list, list]),
-      );
-    }
-    unawaited(refresh());
+    _showSavedList(list);
     return list;
+  }
+
+  Future<BookmarkList> editList(BookmarkList draft) async {
+    final current = state.lists
+        .where((e) => e.list.id == draft.id)
+        .firstOrNull
+        ?.list;
+    if (current == null || !current.canManage || current.kind != draft.kind) {
+      throw const UnknownFailure('This list can no longer be edited.');
+    }
+    _checkParent(draft.parentId, movingId: draft.id);
+    final saved = await _repo.editList(draft);
+    _showSavedList(saved);
+    return saved;
   }
 
   /// Each step is a separate server operation. Once subscribed, a failed
@@ -231,9 +302,14 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
     state = state.copyWith(
       lists: buildTree([
         for (final e in state.lists)
-          if (e.list.id != list.id) e.list,
+          if (e.list.id != list.id)
+            e.list.parentId == list.id ? e.list.withParent(null) : e.list,
       ]),
+      counts: {...state.counts}..remove(ListScope.prefix + list.id),
     );
+    if (state.collapsed.contains(list.id)) {
+      unawaited(_setCollapsed({...state.collapsed}..remove(list.id)));
+    }
     unawaited(refresh());
     await _removeSource(listId: list.id);
   }
@@ -291,15 +367,26 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
     final generation = ++_generation;
     _lastRefresh = DateTime.now();
     try {
-      final results = await Future.wait<Object>([
+      // Counts come from separate endpoints. A failed count must not hide
+      // the tree, block editing it or make a perfectly good list look empty.
+      Future<T?> optional<T>(Future<T> request) async {
+        try {
+          return await request;
+        } on Failure {
+          return null;
+        }
+      }
+
+      final results = await Future.wait<Object?>([
         _repo.getLists(),
-        _repo.getListTotals(),
-        _repo.getLibraryTotals(),
+        optional(_repo.getListTotals()),
+        optional(_repo.getLibraryTotals()),
       ]);
       final lists = results[0] as List<BookmarkList>;
-      final totals = results[1] as Map<String, int>;
-      final library = results[2] as LibraryTotals;
+      final totals = results[1] as Map<String, int>?;
+      final library = results[2] as LibraryTotals?;
       if (!_current(generation)) return;
+      if (library == null || totals == null) markStale();
 
       final previous = state.counts;
       ItemCount withOld(String key, int total) =>
@@ -308,18 +395,27 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
       final counts = <String, ItemCount>{
         // Tags keep their numbers; loadTags below refreshes them.
         for (final MapEntry(:key, :value) in previous.entries)
-          if (key.startsWith(TagScope.prefix)) key: value,
-        AllScope.keyValue: ItemCount(
-          total: library.bookmarks,
-          unarchived: library.bookmarks - library.archived,
-        ),
-        FavouritesScope.keyValue:
-            withOld(FavouritesScope.keyValue, library.favourites),
-        ArchivedScope.keyValue:
-            ItemCount(total: library.archived, unarchived: 0),
+          if (key.startsWith(TagScope.prefix) ||
+              (library == null && !key.startsWith(ListScope.prefix)))
+            key: value,
+        if (library != null) ...{
+          AllScope.keyValue: ItemCount(
+            total: library.bookmarks,
+            unarchived: library.bookmarks - library.archived,
+          ),
+          FavouritesScope.keyValue: withOld(
+            FavouritesScope.keyValue,
+            library.favourites,
+          ),
+          ArchivedScope.keyValue: ItemCount(
+            total: library.archived,
+            unarchived: 0,
+          ),
+        },
         for (final list in lists)
-          ListScope.prefix + list.id:
-              withOld(ListScope.prefix + list.id, totals[list.id] ?? 0),
+          ListScope.prefix + list.id: ?(totals == null
+              ? previous[ListScope.prefix + list.id]
+              : withOld(ListScope.prefix + list.id, totals[list.id] ?? 0)),
       };
 
       state = state.copyWith(
@@ -329,11 +425,13 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
         counting: true,
         error: () => null,
       );
+      _syncListNames();
       unawaited(loadTags());
       await _countUnarchived(generation, [
-        const FavouritesScope(),
-        for (final list in lists)
-          ListScope(id: list.id, name: list.name, icon: list.icon),
+        if (library != null) const FavouritesScope(),
+        if (totals != null)
+          for (final list in lists)
+            ListScope(id: list.id, name: list.name, icon: list.icon),
       ]);
     } on Failure catch (f) {
       _fail(generation, f);
@@ -347,14 +445,19 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
     List<BookmarkScope> scopes, {
     bool listsSpinner = true,
   }) async {
-    final queue = [...scopes];
+    var next = 0;
     Future<void> worker() async {
-      while (queue.isNotEmpty && _current(generation)) {
-        final scope = queue.removeAt(0);
-        final total = state.counts[scope.key]?.total ?? 0;
+      while (next < scopes.length && _current(generation)) {
+        final scope = scopes[next++];
+        final count = state.counts[scope.key];
+        if (count == null || (count.total == 0 && count.unarchived == 0)) {
+          continue;
+        }
+        final total = count.total;
         try {
-          final unarchived =
-              total == 0 ? 0 : await _repo.countUnarchived(scope);
+          final unarchived = total == 0
+              ? 0
+              : await _repo.countUnarchived(scope);
           if (!_current(generation)) return;
           state = state.copyWith(
             counts: {
@@ -380,6 +483,7 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
 
   void _fail(int generation, Failure failure) {
     if (!_current(generation)) return;
+    markStale();
     state = state.copyWith(
       status: state.lists.isEmpty ? ListsStatus.error : state.status,
       counting: false,
@@ -402,21 +506,32 @@ class ListsNavViewModel extends Notifier<ListsNavState> {
 
     final out = <ListEntry>[];
     final visited = <String>{};
-    void visit(String? parentId, int depth) {
-      for (final l in children[parentId] ?? const <BookmarkList>[]) {
-        if (!visited.add(l.id)) continue; // guards against parent cycles
-        out.add(ListEntry(list: l, depth: depth));
-        visit(l.id, depth + 1);
+    // Use a stack so a deep branch cannot exhaust the Dart call stack.
+    void visit(BookmarkList root) {
+      final stack = [(root, 0)];
+      while (stack.isNotEmpty) {
+        final (list, depth) = stack.removeLast();
+        if (!visited.add(list.id)) continue;
+        final nested = children[list.id] ?? const <BookmarkList>[];
+        out.add(
+          ListEntry(
+            list: list,
+            depth: depth,
+            hasChildren: nested.any((c) => !visited.contains(c.id)),
+          ),
+        );
+        for (final child in nested.reversed) {
+          stack.add((child, depth + 1));
+        }
       }
     }
 
-    visit(null, 0);
+    for (final root in children[null] ?? const <BookmarkList>[]) {
+      visit(root);
+    }
     // Lists caught in a parent cycle never hang off a root; show them anyway.
     for (final l in lists) {
-      if (visited.add(l.id)) {
-        out.add(ListEntry(list: l, depth: 0));
-        visit(l.id, 1);
-      }
+      if (!visited.contains(l.id)) visit(l);
     }
     return out;
   }

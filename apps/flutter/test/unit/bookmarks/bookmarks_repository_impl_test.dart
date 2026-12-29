@@ -9,6 +9,7 @@ import 'package:linkstow/core/network/dio_factory.dart';
 import 'package:linkstow/features/bookmarks/data/datasources/remote/bookmarks_remote_data_source.dart';
 import 'package:linkstow/features/bookmarks/data/repositories/bookmarks_repository_impl.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/bookmark.dart';
+import 'package:linkstow/features/bookmarks/domain/entities/bookmark_list.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/bookmark_scope.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/sort_order.dart';
 
@@ -99,6 +100,66 @@ void main() {
     expect(adapter.requests[2].data, containsPair('assetType', 'image'));
   });
 
+  test('patches a list in place and explicitly clears the parent', () async {
+    final r = repo({
+      'PATCH /api/v1/lists/L2': (o) => (
+        status: 200,
+        body: {
+          'id': 'L2',
+          'type': 'smart',
+          'userRole': 'owner',
+          ...o.data as Map<String, Object?>,
+        },
+      ),
+    });
+    const list = BookmarkList(
+      id: 'L2',
+      name: ' Saved ',
+      icon: '⭐',
+      kind: ListKind.smart,
+      description: 'Read these',
+      query: ' #dart ',
+      parentId: 'L1',
+    );
+    final saved = await r.editList(list);
+    expect(saved.query, '#dart');
+    expect(saved.parentId, 'L1');
+    expect(saved.description, 'Read these');
+    expect(saved.canManage, isTrue);
+    expect(saved.canAddBookmarks, isFalse);
+    await r.editList(saved.withParent(null));
+    expect(adapter.requests.last.data, {
+      'name': 'Saved',
+      'icon': '⭐',
+      'description': 'Read these',
+      'parentId': null,
+      'query': '#dart',
+    });
+  });
+
+  test('manual lists never send queries or change sharing', () async {
+    final r = repo({
+      'PATCH /api/v1/lists/L2': (o) => (
+        status: 200,
+        body: {
+          'id': 'L2',
+          'userRole': 'editor',
+          ...o.data as Map<String, Object?>,
+        },
+      ),
+    });
+    final updated = await r.editList(
+      const BookmarkList(id: 'L2', name: 'Nested', icon: '📂', parentId: 'L1'),
+    );
+    final request = adapter.requests.single.data as Map;
+    expect(
+      request.keys,
+      unorderedEquals(['name', 'icon', 'description', 'parentId']),
+    );
+    expect(updated.canManage, isFalse);
+    expect(updated.canAddBookmarks, isTrue);
+  });
+
   test('deleting a list and a tag', () async {
     final r = repo({
       'DELETE /api/v1/lists/L1': (_) => (status: 204, body: ''),
@@ -185,7 +246,7 @@ void main() {
 
   group('getBookmarks', () {
     test(
-      'category pages merge by date and ID and share the next cursor',
+      'group pages merge by date and ID and share the next cursor',
       () async {
         final r = repo({
           'GET /api/trpc/bookmarks.getBookmarks': (o) {
@@ -214,17 +275,17 @@ void main() {
             return (status: 200, body: trpc({'bookmarks': rows}));
           },
         });
-        const category = CategoryScope(
+        const group = GroupScope(
           id: 'c',
           name: 'Reading',
           lists: {'L1': 'Books'},
           tags: {'T1': 'dart'},
         );
-        final first = await r.getBookmarks(category, includeArchived: false);
+        final first = await r.getBookmarks(group, includeArchived: false);
         expect(first.bookmarks, hasLength(30));
         expect(jsonDecode(first.nextCursor!)['id'], '3');
         final last = await r.getBookmarks(
-          category,
+          group,
           includeArchived: false,
           cursor: first.nextCursor,
         );
@@ -261,14 +322,14 @@ void main() {
             );
           },
         });
-        const category = CategoryScope(
+        const group = GroupScope(
           id: 'c',
           name: 'Reading',
           lists: {'L1': 'Books'},
           tags: {'T1': 'dart'},
         );
         final page = await r.getBookmarks(
-          category,
+          group,
           includeArchived: true,
           order: SortOrder.oldestFirst,
         );

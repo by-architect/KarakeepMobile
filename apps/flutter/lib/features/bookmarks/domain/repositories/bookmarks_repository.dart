@@ -58,7 +58,11 @@ abstract interface class BookmarksRepository {
     required ListKind kind,
     String? query,
     String? parentId,
+    String? description,
   });
+
+  /// Update the list in place. A null parent moves it to the top level.
+  Future<BookmarkList> editList(BookmarkList list);
 
   Future<TagSummary> createTag(String name);
 

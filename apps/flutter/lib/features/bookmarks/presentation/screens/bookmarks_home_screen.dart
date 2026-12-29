@@ -51,11 +51,11 @@ class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
     if (current == scope) {
       if (_scrollController.hasClients) _scrollController.jumpTo(0);
       _vm.selectScope(const AllScope());
-    } else if (current is CategoryScope) {
+    } else if (current is GroupScope) {
       final updated = ref
           .read(listsNavViewModelProvider)
-          .categories
-          .where((category) => category == current)
+          .groups
+          .where((group) => group == current)
           .firstOrNull;
       if (updated != null) _vm.selectScope(updated);
     }
@@ -75,7 +75,10 @@ class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(homeFeedViewModelProvider);
     // Keep the drawer's data alive (and counting) while home is shown.
-    ref.watch(listsNavViewModelProvider.select((s) => s.status));
+    ref.listen(
+      listsNavViewModelProvider.select((s) => s.lists),
+      (previous, next) => _vm.syncLists(previous ?? const [], next),
+    );
 
     return Scaffold(
       onDrawerChanged: (open) {
@@ -227,7 +230,7 @@ class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
     FavouritesScope() => 'No favorites yet',
     ArchivedScope() => 'Nothing archived',
     ListScope() => 'This list is empty',
-    CategoryScope() => 'This category is empty',
+    GroupScope() => 'This group is empty',
     TagScope(:final name) => 'Nothing tagged #$name',
   };
 }
@@ -244,7 +247,7 @@ class _ScopeTitle extends StatelessWidget {
       FavouritesScope() => (null, 'Favorites'),
       ArchivedScope() => (null, 'Archived'),
       ListScope(:final icon, :final name) => (icon, name),
-      CategoryScope(:final name) => (null, name),
+      GroupScope(:final name) => (null, name),
       TagScope(:final name) => (null, '#$name'),
     };
     return Row(

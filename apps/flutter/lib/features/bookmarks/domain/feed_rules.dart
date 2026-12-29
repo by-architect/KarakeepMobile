@@ -18,7 +18,7 @@ bool belongsInFeed(
       return false;
     case TagScope(:final id) when !bookmark.tags.any((t) => t.id == id):
       return false;
-    case CategoryScope(:final lists, :final tags)
+    case GroupScope(:final lists, :final tags)
         when lists.isEmpty && !bookmark.tags.any((t) => tags.containsKey(t.id)):
       return false;
     default:

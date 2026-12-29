@@ -67,6 +67,26 @@ void main() {
   });
 
   test(
+    'keeps old groups and restores only this account’s collapsed branches',
+    () async {
+      final storage = await SharedPreferencesWithCache.create(
+        cacheOptions: const SharedPreferencesWithCacheOptions(),
+      );
+      await storage.setString(
+        'home.categories.a',
+        '[{"id":"one","name":"First","lists":{"42":"Books"},"tags":{}}]',
+      );
+      await storage.setString('home.scope.a', '{"key":"category:one"}');
+      final prefs = await launch();
+      expect((prefs.lastScope('a') as GroupScope).lists, {'42': 'Books'});
+      await prefs.setCollapsedLists('a', {'42', 'child'});
+      final again = await launch();
+      expect(again.collapsedLists('a'), {'42', 'child'});
+      expect(again.collapsedLists('b'), isEmpty);
+    },
+  );
+
+  test(
     'list protection is on by default and remembers only this account and list',
     () async {
       final first = await launch();
@@ -80,24 +100,24 @@ void main() {
   );
 
   test(
-    'restores the current category by ID and never restores a deleted one',
+    'restores the current group by ID and never restores a deleted one',
     () async {
       final first = await launch();
-      const category = CategoryScope(
+      const group = GroupScope(
         id: 'c',
         name: 'Reading',
         lists: {'1': 'Books'},
         tags: {'1': 'later'},
       );
-      await first.setCategories('a', [category]);
-      await first.setLastScope('a', category);
+      await first.setGroups('a', [group]);
+      await first.setLastScope('a', group);
       final second = await launch();
-      expect(second.categories('b'), isEmpty);
-      final restored = second.lastScope('a')! as CategoryScope;
+      expect(second.groups('b'), isEmpty);
+      final restored = second.lastScope('a')! as GroupScope;
       expect(restored.name, 'Reading');
       expect(restored.lists, {'1': 'Books'});
       expect(restored.tags, {'1': 'later'});
-      await second.setCategories('a', []);
+      await second.setGroups('a', []);
       expect((await launch()).lastScope('a'), isNull);
     },
   );

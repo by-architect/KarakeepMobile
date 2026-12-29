@@ -61,7 +61,7 @@ class FakeBookmarksRepository implements BookmarksRepository {
   final countCalls = <String>[];
 
   List<Bookmark> _members(BookmarkScope scope) {
-    if (scope is! CategoryScope) return items[scope.key] ?? const [];
+    if (scope is! GroupScope) return items[scope.key] ?? const [];
     final byId = {
       for (final key in [
         for (final id in scope.lists.keys) 'list:$id',
@@ -173,6 +173,7 @@ class FakeBookmarksRepository implements BookmarksRepository {
     required ListKind kind,
     String? query,
     String? parentId,
+    String? description,
   }) async {
     if (createListFailure != null) throw createListFailure!;
     lastListQuery = query;
@@ -182,8 +183,19 @@ class FakeBookmarksRepository implements BookmarksRepository {
       icon: icon,
       kind: kind,
       parentId: parentId,
+      query: query,
+      description: description,
     );
     lists = [...lists, list];
+    return list;
+  }
+
+  @override
+  Future<BookmarkList> editList(BookmarkList list) async {
+    if (failure != null) throw failure!;
+    final index = lists.indexWhere((item) => item.id == list.id);
+    if (index < 0) throw const NotFoundFailure();
+    lists = [...lists]..[index] = list;
     return list;
   }
 
@@ -203,15 +215,7 @@ class FakeBookmarksRepository implements BookmarksRepository {
     deletedLists.add(id);
     lists = [
       for (final l in lists)
-        if (l.id != id)
-          l.parentId == id
-              ? BookmarkList(
-                  id: l.id,
-                  name: l.name,
-                  icon: l.icon,
-                  kind: l.kind,
-                )
-              : l,
+        if (l.id != id) l.parentId == id ? l.withParent(null) : l,
     ];
   }
 
@@ -423,7 +427,16 @@ class InMemoryHomePreferences implements HomePreferencesRepository {
   final scopes = <String, BookmarkScope>{};
   final counts = <String, Map<String, ItemCount>>{};
   final duplicateSettings = <(String, String), bool>{};
-  final savedCategories = <String, List<CategoryScope>>{};
+  final savedGroups = <String, List<GroupScope>>{};
+  final collapsed = <String, Set<String>>{};
+
+  @override
+  Set<String> collapsedLists(String accountKey) =>
+      collapsed[accountKey] ?? const {};
+
+  @override
+  Future<void> setCollapsedLists(String accountKey, Set<String> value) async =>
+      collapsed[accountKey] = value;
 
   @override
   bool preventDuplicates(String accountKey, String listId) =>
@@ -437,14 +450,14 @@ class InMemoryHomePreferences implements HomePreferencesRepository {
   ) async => duplicateSettings[(accountKey, listId)] = value;
 
   @override
-  List<CategoryScope> categories(String accountKey) =>
-      savedCategories[accountKey] ?? const [];
+  List<GroupScope> groups(String accountKey) =>
+      savedGroups[accountKey] ?? const [];
 
   @override
-  Future<void> setCategories(
+  Future<void> setGroups(
     String accountKey,
-    List<CategoryScope> value,
-  ) async => savedCategories[accountKey] = value;
+    List<GroupScope> value,
+  ) async => savedGroups[accountKey] = value;
 
   @override
   Future<void> setShowArchived(bool value) async => showArchived = value;

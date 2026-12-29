@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/entities/bookmark_list.dart';
 
-/// The menu a long press on a list or tag opens, at the finger ([at], in
+/// The menu a long press on a tag opens, at the finger ([at], in
 /// global coordinates). True when [label] (a delete action) was picked.
 Future<bool> showDeleteMenu(
   BuildContext context, {

@@ -12,6 +12,7 @@ import '../../domain/repositories/home_preferences_repository.dart';
 import '../bookmark_actions.dart';
 import '../feed_host.dart';
 import '../state/home_feed_state.dart';
+import '../state/lists_nav_state.dart';
 
 /// The bookmark feed on the home screen: which scope, in which order,
 /// whether archived items show, and paging. All of it is remembered on the
@@ -65,7 +66,7 @@ class HomeFeedViewModel extends Notifier<HomeFeedState>
 
   @override
   void removedTag(String tagId, Bookmark bookmark) {
-    if (state.scope case CategoryScope(:final lists, :final tags)
+    if (state.scope case GroupScope(:final lists, :final tags)
         when lists.isNotEmpty &&
             tags.containsKey(tagId) &&
             !bookmark.tags.any((t) => tags.containsKey(t.id))) {
@@ -79,7 +80,7 @@ class HomeFeedViewModel extends Notifier<HomeFeedState>
   void removedFromList(String listId, String bookmarkId) {
     if (state.scope case ListScope(:final id) when id == listId) {
       remove(bookmarkId);
-    } else if (state.scope case CategoryScope(:final lists)
+    } else if (state.scope case GroupScope(:final lists)
         when lists.containsKey(listId)) {
       refresh(); // The item might still match another source.
     }
@@ -87,8 +88,41 @@ class HomeFeedViewModel extends Notifier<HomeFeedState>
 
   // ── Scope, order & filter ─────────────────────────────────────────────
 
+  /// Keep the open title and scoped searches current after a list edit.
+  void syncLists(List<ListEntry> previous, List<ListEntry> lists) {
+    final current = state.scope;
+    if (current is! ListScope && current is! GroupScope) return;
+    final byId = {for (final e in lists) e.list.id: e.list};
+    if (current is ListScope) {
+      final list = byId[current.id];
+      if (list == null) return;
+      if (list.name != current.name || list.icon != current.icon) {
+        final scope = ListScope(id: list.id, name: list.name, icon: list.icon);
+        state = state.copyWith(scope: scope);
+        _prefs.setLastScope(_account, scope);
+      }
+    } else if (current is GroupScope) {
+      final updated = current.withListNames({
+        for (final list in byId.values) list.id: list.name,
+      });
+      if (!identical(updated, current)) state = state.copyWith(scope: updated);
+    }
+    if (previous.any((e) {
+      final list = byId[e.list.id];
+      return list != null &&
+          list.query != e.list.query &&
+          switch (current) {
+            ListScope() => current.id == list.id,
+            GroupScope() => current.lists.containsKey(list.id),
+            _ => false,
+          };
+    })) {
+      refresh();
+    }
+  }
+
   Future<void> selectScope(BookmarkScope scope) async {
-    if (scope == state.scope && scope is! CategoryScope) return;
+    if (scope == state.scope && scope is! GroupScope) return;
     state = _fresh(scope: scope);
     await Future.wait([_prefs.setLastScope(_account, scope), _loadFirstPage()]);
   }

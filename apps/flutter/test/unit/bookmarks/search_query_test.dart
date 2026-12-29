@@ -7,15 +7,15 @@ void main() {
     expect(buildSearchQuery('  rust async  '), 'rust async');
   });
 
-  test('category search groups all sources before applying other filters', () {
-    const category = CategoryScope(
+  test('group search groups all sources before applying other filters', () {
+    const group = GroupScope(
       id: 'c',
       name: 'Learning',
       lists: {'1': 'Read later', '2': 'New'},
       tags: {'3': 'dart'},
     );
     expect(
-      buildSearchQuery('test', within: category, includeArchived: false),
+      buildSearchQuery('test', within: group, includeArchived: false),
       'test (list:"Read later" or list:New or #dart) -is:archived',
     );
   });

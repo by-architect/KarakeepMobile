@@ -52,7 +52,7 @@ mixin BookmarkFeedHost {
   /// drop it.
   void removedFromList(String listId, String bookmarkId) {}
 
-  /// A category may need to recheck membership in the remaining sources.
+  /// A group may need to recheck membership in the remaining sources.
   void removedTag(String tagId, Bookmark bookmark) {}
 
   int indexOf(String id) => items.indexWhere((b) => b.id == id);

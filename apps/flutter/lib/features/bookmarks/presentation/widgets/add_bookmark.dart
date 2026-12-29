@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/error/failure.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/entities/bookmark.dart';
-import '../../domain/entities/bookmark_list.dart';
 import '../../domain/entities/bookmark_scope.dart';
 import '../../domain/repositories/bookmarks_repository.dart';
 import '../bookmark_actions.dart';
@@ -29,23 +28,23 @@ Future<void> showAddBookmarkSheet(
   WidgetRef ref, {
   required BookmarkScope scope,
 }) async {
-  final fromCategory = scope is CategoryScope;
-  // A category can cover unrelated lists. Let the user choose one real
+  final fromGroup = scope is GroupScope;
+  // A group can cover unrelated lists. Let the user choose one real
   // destination, so saving never silently changes several lists or tags.
-  if (scope is CategoryScope) {
-    final category = scope;
+  if (scope is GroupScope) {
+    final group = scope;
     final nav = ref.read(listsNavViewModelProvider);
     final destinations = <BookmarkScope>[
       for (final entry in nav.lists)
-        if (category.lists.containsKey(entry.list.id) &&
-            entry.list.kind == ListKind.manual)
+        if (group.lists.containsKey(entry.list.id) &&
+            entry.list.canAddBookmarks)
           ListScope(
             id: entry.list.id,
             name: entry.list.name,
             icon: entry.list.icon,
           ),
       for (final tag in nav.tags)
-        if (category.tags.containsKey(tag.id))
+        if (group.tags.containsKey(tag.id))
           TagScope(id: tag.id, name: tag.name),
     ];
     final target = await showModalBottomSheet<Object>(
@@ -57,7 +56,7 @@ Future<void> showAddBookmarkSheet(
           children: [
             ListTile(
               title: Text(destinations.isEmpty
-                  ? 'Add a manual list or tag to this category to save bookmarks.'
+                  ? 'Add a manual list or tag to this group to save bookmarks.'
                   : 'Save to'),
             ),
             for (final destination in destinations)
@@ -94,7 +93,7 @@ Future<void> showAddBookmarkSheet(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
           for (final kind in _Kind.values)
-            if (!fromCategory || kind != _Kind.rss) kind.tile(context),
+            if (!fromGroup || kind != _Kind.rss) kind.tile(context),
         ],
       ),
     ),
@@ -123,19 +122,14 @@ Future<void> showAddBookmarkSheet(
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
-      SnackBar(
-        content: Text(choice == _Kind.image ? 'Uploading…' : 'Saving…'),
-      ),
+      SnackBar(content: Text(choice == _Kind.image ? 'Uploading…' : 'Saving…')),
     );
   final manualList =
       destination is ListScope &&
       ref
           .read(listsNavViewModelProvider)
           .lists
-          .any(
-            (e) =>
-                e.list.id == destination.id && e.list.kind == ListKind.manual,
-          );
+          .any((e) => e.list.id == destination.id && e.list.canAddBookmarks);
   try {
     final actions = ref.read(bookmarkActionsProvider);
     if (url != null) {

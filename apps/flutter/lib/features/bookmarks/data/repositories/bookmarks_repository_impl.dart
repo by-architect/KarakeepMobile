@@ -98,16 +98,16 @@ class BookmarksRepositoryImpl implements BookmarksRepository {
             limit: limit,
           ),
         );
-      case CategoryScope():
-        return _categoryPage(scope, includeArchived, order, cursor, limit);
+      case GroupScope():
+        return _groupPage(scope, includeArchived, order, cursor, limit);
     }
   }
 
   /// List and tag feeds share Karakeep's inclusive (date, id) cursor.
   /// One extra item per source gives us the first unseen item of the union,
   /// even when the pages overlap completely.
-  Future<BookmarkPage> _categoryPage(
-    CategoryScope category,
+  Future<BookmarkPage> _groupPage(
+    GroupScope group,
     bool includeArchived,
     SortOrder order,
     String? cursor,
@@ -115,9 +115,9 @@ class BookmarksRepositoryImpl implements BookmarksRepository {
   ) async {
     final size = limit.clamp(1, _countPageSize - 1);
     final sources = <BookmarkScope>[
-      for (final MapEntry(:key, :value) in category.lists.entries)
+      for (final MapEntry(:key, :value) in group.lists.entries)
         ListScope(id: key, name: value, icon: ''),
-      for (final MapEntry(:key, :value) in category.tags.entries)
+      for (final MapEntry(:key, :value) in group.tags.entries)
         TagScope(id: key, name: value),
     ];
     final byId = <String, Bookmark>{};
@@ -134,7 +134,7 @@ class BookmarksRepositoryImpl implements BookmarksRepository {
       }
     }
 
-    // Bound parallel requests even for a category with many tags.
+    // Bound parallel requests even for a group with many tags.
     for (var i = 0; i < sources.length; i += 4) {
       await Future.wait(sources.skip(i).take(4).map(loadSource));
     }
@@ -195,17 +195,31 @@ class BookmarksRepositoryImpl implements BookmarksRepository {
     required ListKind kind,
     String? query,
     String? parentId,
-  }) =>
-      _write(() async {
-        final json = await _remote.createList({
-          'name': name.trim(),
-          'icon': icon,
-          'type': kind == ListKind.smart ? 'smart' : 'manual',
-          if (kind == ListKind.smart) 'query': query?.trim(),
-          'parentId': ?parentId,
-        });
-        return BookmarkJson.list(json);
-      });
+    String? description,
+  }) => _write(() async {
+    final json = await _remote.createList({
+      'name': name.trim(),
+      'icon': icon,
+      'type': kind == ListKind.smart ? 'smart' : 'manual',
+      if (kind == ListKind.smart) 'query': query?.trim(),
+      'parentId': ?parentId,
+      'description': ?description,
+    });
+    return BookmarkJson.list(json);
+  });
+
+  @override
+  Future<BookmarkList> editList(BookmarkList list) => _write(() async {
+    final json = await _remote.editList(list.id, {
+      'name': list.name.trim(),
+      'icon': list.icon,
+      'description': list.description,
+      if (list.kind == ListKind.smart) 'query': list.query?.trim(),
+      // Omitting parentId would leave the list under its previous parent.
+      'parentId': list.parentId,
+    });
+    return BookmarkJson.list(json);
+  });
 
   @override
   Future<String> createRssFeed({

@@ -84,14 +84,15 @@ final class TagScope extends BookmarkScope {
 
 /// A device-local union of lists and tags. Membership uses server IDs.
 /// Names are for Karakeep's search language, which only accepts names.
-final class CategoryScope extends BookmarkScope {
-  const CategoryScope({
+final class GroupScope extends BookmarkScope {
+  const GroupScope({
     required this.id,
     required this.name,
     required this.lists,
     required this.tags,
   });
 
+  // Keep the on-device key so previously selected groups still open.
   static const prefix = 'category:';
   final String id;
   final String name;
@@ -102,4 +103,19 @@ final class CategoryScope extends BookmarkScope {
   String get key => '$prefix$id';
 
   bool get isEmpty => lists.isEmpty && tags.isEmpty;
+
+  /// Search uses names, while the combined feed uses stable list IDs.
+  GroupScope withListNames(Map<String, String> names) {
+    if (!lists.entries.any(
+      (e) => names.containsKey(e.key) && names[e.key] != e.value,
+    )) {
+      return this;
+    }
+    return GroupScope(
+      id: id,
+      name: name,
+      lists: {for (final e in lists.entries) e.key: names[e.key] ?? e.value},
+      tags: tags,
+    );
+  }
 }

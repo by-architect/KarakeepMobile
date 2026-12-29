@@ -20,8 +20,11 @@ abstract interface class HomePreferencesRepository {
     bool value,
   );
 
-  List<CategoryScope> categories(String accountKey);
-  Future<void> setCategories(String accountKey, List<CategoryScope> value);
+  List<GroupScope> groups(String accountKey);
+  Future<void> setGroups(String accountKey, List<GroupScope> value);
+
+  Set<String> collapsedLists(String accountKey);
+  Future<void> setCollapsedLists(String accountKey, Set<String> value);
 
   /// Last selected scope for the account, or null.
   BookmarkScope? lastScope(String accountKey);

@@ -58,10 +58,17 @@ abstract final class BookmarkJson {
   }
 
   static BookmarkList list(Map<String, Object?> json) => BookmarkList(
-        id: json['id']! as String,
-        name: json['name']! as String,
-        icon: json['icon'] as String? ?? '📋',
-        parentId: json['parentId'] as String?,
-        kind: json['type'] == 'smart' ? ListKind.smart : ListKind.manual,
-      );
+    id: json['id']! as String,
+    name: json['name']! as String,
+    icon: json['icon'] as String? ?? '📋',
+    parentId: json['parentId'] as String?,
+    kind: json['type'] == 'smart' ? ListKind.smart : ListKind.manual,
+    query: json['query'] as String?,
+    description: json['description'] as String?,
+    role: switch (json['userRole']) {
+      'owner' || null => ListRole.owner,
+      'editor' => ListRole.editor,
+      _ => ListRole.viewer,
+    },
+  );
 }

@@ -17,7 +17,7 @@ String buildSearchQuery(
       ArchivedScope() => 'is:archived',
       ListScope(:final name) => 'list:${_quote(name)}',
       TagScope(:final name) => '#${_quote(name)}',
-      CategoryScope() => _categoryFilter(within),
+      GroupScope() => _groupFilter(within),
       AllScope() || null => null,
     },
     if (!includeArchived && within is! ArchivedScope) '-is:archived',
@@ -25,10 +25,10 @@ String buildSearchQuery(
   return parts.join(' ');
 }
 
-String _categoryFilter(CategoryScope category) {
+String _groupFilter(GroupScope group) {
   final sources = [
-    for (final name in category.lists.values) 'list:${_quote(name)}',
-    for (final name in category.tags.values) '#${_quote(name)}',
+    for (final name in group.lists.values) 'list:${_quote(name)}',
+    for (final name in group.tags.values) '#${_quote(name)}',
   ];
   return '(${sources.join(' or ')})';
 }

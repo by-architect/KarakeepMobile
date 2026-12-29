@@ -20,7 +20,9 @@ class HomePreferencesLocalDataSource implements HomePreferencesRepository {
   static const _oldSortOrderKey = 'home.sortOrder';
   static String _scopeKey(String account) => 'home.scope.$account';
   static String _countsKey(String account) => 'home.counts.$account';
-  static String _categoriesKey(String account) => 'home.categories.$account';
+  // Groups were previously called categories. Preserve existing libraries.
+  static String _groupsKey(String account) => 'home.categories.$account';
+  static String _collapsedKey(String account) => 'home.collapsedLists.$account';
   static String _preventKey(String account, String id) =>
       'home.preventDuplicates.$account.$id';
 
@@ -45,8 +47,16 @@ class HomePreferencesLocalDataSource implements HomePreferencesRepository {
   ) => _prefs.setBool(_preventKey(accountKey, listId), value);
 
   @override
-  List<CategoryScope> categories(String accountKey) {
-    final raw = _prefs.getString(_categoriesKey(accountKey));
+  Set<String> collapsedLists(String accountKey) =>
+      _prefs.getStringList(_collapsedKey(accountKey))?.toSet() ?? {};
+
+  @override
+  Future<void> setCollapsedLists(String accountKey, Set<String> value) =>
+      _prefs.setStringList(_collapsedKey(accountKey), value.toList());
+
+  @override
+  List<GroupScope> groups(String accountKey) {
+    final raw = _prefs.getString(_groupsKey(accountKey));
     if (raw == null) return const [];
     try {
       final entries = jsonDecode(raw);
@@ -65,7 +75,7 @@ class HomePreferencesLocalDataSource implements HomePreferencesRepository {
                 'tags': final Map<String, Object?> tags,
               }
               when id.isNotEmpty && name.trim().isNotEmpty)
-            CategoryScope(
+            GroupScope(
               id: id,
               name: name,
               lists: members(lists),
@@ -78,16 +88,16 @@ class HomePreferencesLocalDataSource implements HomePreferencesRepository {
   }
 
   @override
-  Future<void> setCategories(String accountKey, List<CategoryScope> value) =>
+  Future<void> setGroups(String accountKey, List<GroupScope> value) =>
       _prefs.setString(
-        _categoriesKey(accountKey),
+        _groupsKey(accountKey),
         jsonEncode([
-          for (final category in value)
+          for (final group in value)
             {
-              'id': category.id,
-              'name': category.name,
-              'lists': category.lists,
-              'tags': category.tags,
+              'id': group.id,
+              'name': group.name,
+              'lists': group.lists,
+              'tags': group.tags,
             },
         ]),
       );
@@ -120,8 +130,8 @@ class HomePreferencesLocalDataSource implements HomePreferencesRepository {
     try {
       final json = jsonDecode(raw);
       if (json case {'key': final String key}) {
-        if (key.startsWith(CategoryScope.prefix)) {
-          return categories(accountKey).where((c) => c.key == key).firstOrNull;
+        if (key.startsWith(GroupScope.prefix)) {
+          return groups(accountKey).where((c) => c.key == key).firstOrNull;
         }
         return BookmarkScope.fromKey(
           key,

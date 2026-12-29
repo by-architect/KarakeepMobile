@@ -9,32 +9,32 @@ import '../../domain/entities/bookmark_scope.dart';
 import '../state/lists_nav_state.dart';
 import '../viewmodels/lists_nav_view_model.dart';
 
-Future<CategoryScope?> showCategoryEditor(
+Future<GroupScope?> showGroupEditor(
   BuildContext context, {
-  CategoryScope? category,
+  GroupScope? group,
   required ValueChanged<BookmarkScope> onDeleted,
-}) => showModalBottomSheet<CategoryScope>(
+}) => showModalBottomSheet<GroupScope>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
   backgroundColor: AppColors.card,
-  builder: (_) => _CategoryEditor(category: category, onDeleted: onDeleted),
+  builder: (_) => _GroupEditor(group: group, onDeleted: onDeleted),
 );
 
-class _CategoryEditor extends ConsumerStatefulWidget {
-  const _CategoryEditor({required this.category, required this.onDeleted});
+class _GroupEditor extends ConsumerStatefulWidget {
+  const _GroupEditor({required this.group, required this.onDeleted});
 
-  final CategoryScope? category;
+  final GroupScope? group;
   final ValueChanged<BookmarkScope> onDeleted;
 
   @override
-  ConsumerState<_CategoryEditor> createState() => _CategoryEditorState();
+  ConsumerState<_GroupEditor> createState() => _GroupEditorState();
 }
 
-class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
-  late final _name = TextEditingController(text: widget.category?.name);
-  late final _lists = <String>{...?widget.category?.lists.keys};
-  late final _tags = <String>{...?widget.category?.tags.keys};
+class _GroupEditorState extends ConsumerState<_GroupEditor> {
+  late final _name = TextEditingController(text: widget.group?.name);
+  late final _lists = <String>{...?widget.group?.lists.keys};
+  late final _tags = <String>{...?widget.group?.tags.keys};
   var _filter = '';
   var _busy = false;
   String? _error;
@@ -48,26 +48,26 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
   Future<void> _save() async {
     setState(() => _busy = true);
     try {
-      final category = await ref
+      final group = await ref
           .read(listsNavViewModelProvider.notifier)
-          .saveCategory(
-            id: widget.category?.id,
+          .saveGroup(
+            id: widget.group?.id,
             name: _name.text,
             listIds: _lists,
             tagIds: _tags,
           );
-      if (mounted) Navigator.pop(context, category);
+      if (mounted) Navigator.pop(context, group);
     } on Failure catch (f) {
       _showError(f);
     }
   }
 
-  Future<void> _delete(CategoryScope category) async {
+  Future<void> _delete(GroupScope group) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: AppColors.popover,
-        title: Text('Delete ${category.name}?'),
+        title: Text('Delete ${group.name}?'),
         content: const Text('Your lists, tags and bookmarks will stay.'),
         actions: [
           TextButton(
@@ -85,12 +85,10 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
     if (!mounted || confirmed != true) return;
     setState(() => _busy = true);
     try {
-      await ref
-          .read(listsNavViewModelProvider.notifier)
-          .deleteCategory(category);
+      await ref.read(listsNavViewModelProvider.notifier).deleteGroup(group);
       if (!mounted) return;
       Navigator.pop(context);
-      widget.onDeleted(category);
+      widget.onDeleted(group);
     } on Failure catch (f) {
       _showError(f);
     }
@@ -107,7 +105,7 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(listsNavViewModelProvider);
-    final category = widget.category;
+    final group = widget.group;
     final problem = state.error ?? state.tagsError;
     final ready =
         state.status == ListsStatus.ready &&
@@ -133,21 +131,21 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
                   children: [
                     Expanded(
                       child: Text(
-                        category == null ? 'New category' : 'Edit category',
+                        group == null ? 'New group' : 'Edit group',
                         style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                    if (category != null)
+                    if (group != null)
                       IconButton(
-                        tooltip: 'Delete category',
+                        tooltip: 'Delete group',
                         icon: const Icon(
                           Icons.delete_outline_rounded,
                           color: AppColors.destructive,
                         ),
-                        onPressed: _busy ? null : () => _delete(category),
+                        onPressed: _busy ? null : () => _delete(group),
                       ),
                     IconButton(
                       tooltip: 'Close',
@@ -164,7 +162,7 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   children: [
                     const Text(
-                      'Combine bookmarks from any selected list or tag. Categories are saved on this device.',
+                      'Combine bookmarks from any selected list or tag. Groups are saved on this device.',
                       style: TextStyle(
                         fontSize: 14,
                         color: AppColors.mutedForeground,
@@ -175,7 +173,7 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
                       controller: _name,
                       textInputAction: TextInputAction.done,
                       decoration: const InputDecoration(
-                        labelText: 'Category name',
+                        labelText: 'Group name',
                       ),
                     ),
                     if (state.lists.length + state.tags.length > 8)
@@ -212,8 +210,8 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
                         _choice(
                           _lists,
                           entry.list.id,
-                          '${entry.list.icon}  ${entry.list.name}',
-                          depth: _filter.isEmpty ? entry.depth : 0,
+                          '${entry.level}${entry.list.icon}  ${entry.list.name}',
+                          indent: _filter.isEmpty ? entry.indent : 0,
                         ),
                       if (tags.isNotEmpty) _heading('Tags'),
                       for (final tag in tags)
@@ -226,7 +224,7 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: PrimaryButton(
-                  label: category == null ? 'Create category' : 'Save changes',
+                  label: group == null ? 'Create group' : 'Save changes',
                   loadingLabel: 'Saving…',
                   loading: _busy,
                   onPressed: ready ? _save : null,
@@ -254,9 +252,9 @@ class _CategoryEditorState extends ConsumerState<_CategoryEditor> {
     Set<String> selected,
     String id,
     String label, {
-    int depth = 0,
+    double indent = 0,
   }) => CheckboxListTile(
-    contentPadding: EdgeInsets.only(left: depth * 16.0),
+    contentPadding: EdgeInsets.only(left: indent),
     title: Text(label),
     value: selected.contains(id),
     activeColor: AppColors.primary,

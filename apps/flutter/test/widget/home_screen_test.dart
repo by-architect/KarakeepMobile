@@ -116,6 +116,99 @@ void main() {
     expect(prefs.scopes.values.single, isA<ListScope>());
   });
 
+  testWidgets(
+    'add, collapse, edit and move a nested list without changing its ID',
+    (tester) async {
+      await pumpSignedIn(tester, size: const Size(720, 1604), pixelRatio: 2);
+      await openDrawer(tester);
+      await tester.tap(find.byTooltip('Collapse Reading'));
+      await tester.pumpAndSettle();
+      expect(find.text('Recipes'), findsNothing);
+      await tester.tap(find.byTooltip('Manage Reading'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add sublist'));
+      await tester.pumpAndSettle();
+      expect(find.text('New sublist'), findsOneWidget);
+      expect(find.text('📚 Reading'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Plans');
+      await tester.tap(find.text('Create list'));
+      await tester.pumpAndSettle();
+      final child = bookmarks.lists.last;
+      expect(child.parentId, 'L1');
+      expect(find.text('Recipes'), findsOneWidget);
+      await tester.tap(find.text('Plans'));
+      await tester.pumpAndSettle();
+      expect(find.text('This list is empty'), findsOneWidget);
+      await openDrawer(tester);
+      await tester.tap(find.byTooltip('Manage Plans'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit list'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Name'), 'Travel');
+      await tester.tap(find.text('📚 Reading'));
+      await tester.pumpAndSettle();
+      expect(find.text('📋 Plans'), findsNothing);
+      await tester.tap(find.text('Top level').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save changes'));
+      await tester.pumpAndSettle();
+      final edited = bookmarks.lists.firstWhere((l) => l.id == child.id);
+      expect(edited.name, 'Travel');
+      expect(edited.parentId, isNull);
+      expect((prefs.scopes.values.single as ListScope).name, 'Travel');
+      await tester.tap(find.byTooltip('Collapse Reading'));
+      await tester.pumpAndSettle();
+      expect(find.text('Recipes'), findsNothing);
+      expect(find.text('Travel'), findsWidgets);
+    },
+  );
+
+  testWidgets('very deep lists keep names, counts, and actions reachable', (
+    tester,
+  ) async {
+    bookmarks.lists = [
+      for (var i = 0; i < 60; i++)
+        BookmarkList(
+          id: 'D$i',
+          name: 'Folder $i',
+          icon: '📁',
+          parentId: i == 0 ? null : 'D${i - 1}',
+          kind: i == 59 ? ListKind.smart : ListKind.manual,
+          query: i == 59 ? '#flutter' : null,
+        ),
+    ];
+    bookmarks.items['list:D59'] = [link('deep'), link('read', archived: true)];
+    await pumpSignedIn(tester, size: const Size(640, 1390), pixelRatio: 2);
+    await openDrawer(tester);
+    final scrollable = find
+        .descendant(of: find.byType(Drawer), matching: find.byType(Scrollable))
+        .first;
+    await tester.scrollUntilVisible(
+      find.text('Folder 59'),
+      280,
+      scrollable: scrollable,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Level 60'), findsOneWidget);
+    expect(find.text('1 / 2'), findsOneWidget);
+    await tester.tap(find.byTooltip('Manage Folder 59'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit list'));
+    await tester.pumpAndSettle();
+    expect(find.text('#flutter'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'e.g. #reading -is:archived'),
+      '#rust',
+    );
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    expect(bookmarks.lists.last.query, '#rust');
+    await tester.tap(find.text('Folder 59'));
+    await tester.pumpAndSettle();
+    expect(find.text('Article deep'), findsOneWidget);
+    expect(find.text('Article read'), findsNothing);
+  });
+
   testWidgets('list filter toggles duplicate protection for just this list', (
     tester,
   ) async {
@@ -153,20 +246,20 @@ void main() {
   });
 
   testWidgets(
-    'a category combines lists and tags once, supports edits and deletes safely',
+    'a group combines lists and tags once, supports edits and deletes safely',
     (tester) async {
       bookmarks.items['tag:T1'] = [link('r1'), link('t1')];
       await pumpSignedIn(tester, size: const Size(720, 1604), pixelRatio: 2);
       await openDrawer(tester);
-      await tester.tap(find.text('Add category'));
+      await tester.tap(find.text('Add group'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Weekend');
-      await tester.tap(find.text('Create category'));
+      await tester.tap(find.text('Create group'));
       await tester.pumpAndSettle();
       expect(find.text('Choose at least one list or tag.'), findsOneWidget);
       await tester.tap(find.text('📚  Reading'));
       await tester.tap(find.text('#flutter'));
-      await tester.tap(find.text('Create category'));
+      await tester.tap(find.text('Create group'));
       await tester.pumpAndSettle();
       expect(find.text('Weekend'), findsOneWidget);
       expect(find.text('Article r1'), findsOneWidget);
@@ -182,12 +275,12 @@ void main() {
       await tester.tap(find.text('Save changes'));
       await tester.pumpAndSettle();
       expect(find.text('Dev'), findsOneWidget);
-      expect(prefs.savedCategories.values.single.single.lists, isEmpty);
+      expect(prefs.savedGroups.values.single.single.lists, isEmpty);
 
       await openDrawer(tester);
       await tester.tap(find.byTooltip('Edit Dev'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Delete category'));
+      await tester.tap(find.byTooltip('Delete group'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
@@ -328,10 +421,10 @@ void main() {
       expect(prefs.scopes.values.single.key, 'list:${bookmarks.lists.last.id}');
     });
 
-    testWidgets('RSS can import tags without a list in an empty category', (
+    testWidgets('RSS can import tags without a list in an empty group', (
       tester,
     ) async {
-      prefs.scopes['https://keep.example.com|u1'] = const CategoryScope(
+      prefs.scopes['https://keep.example.com|u1'] = const GroupScope(
         id: 'C1',
         name: 'Weekend',
         lists: {},
@@ -446,9 +539,9 @@ void main() {
       expect(bookmarks.listMembership, isEmpty);
     });
 
-    testWidgets('a category lets you choose one destination for a new bookmark',
+    testWidgets('a group lets you choose one destination for a new bookmark',
         (tester) async {
-      prefs.scopes['https://keep.example.com|u1'] = const CategoryScope(
+      prefs.scopes['https://keep.example.com|u1'] = const GroupScope(
         id: 'C1',
         name: 'Weekend',
         lists: {'L1': 'Reading'},
@@ -550,18 +643,18 @@ void main() {
     expect(find.text('Article t2'), findsNothing); // archived hidden
   });
 
-  testWidgets('a restored category searches across its lists and tags', (
+  testWidgets('a restored group searches across its lists and tags', (
     tester,
   ) async {
     const account = 'https://keep.example.com|u1';
-    const category = CategoryScope(
+    const group = GroupScope(
       id: 'C1',
       name: 'Weekend',
       lists: {'L1': 'Reading'},
       tags: {'T1': 'flutter'},
     );
-    await prefs.setCategories(account, [category]);
-    await prefs.setLastScope(account, category);
+    await prefs.setGroups(account, [group]);
+    await prefs.setLastScope(account, group);
     bookmarks.searchResults['article (list:Reading or #flutter) -is:archived'] = [
       link('r1'),
       link('t1'),

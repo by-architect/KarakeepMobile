@@ -126,7 +126,7 @@ class _ListsSheetState extends ConsumerState<_ListsSheet> {
 
   /// New list from here: the bookmark goes straight into it.
   Future<void> _createList() async {
-    final list = await showCreateListSheet(context);
+    final list = await showListEditor(context);
     if (list == null || !mounted || _member == null) return;
     if (list.kind == ListKind.manual) await _toggle(list.id, true);
   }
@@ -184,14 +184,20 @@ class _ListsSheetState extends ConsumerState<_ListsSheet> {
     final busy = _busy.contains(list.id);
     final error = _listErrors[list.id];
     return CheckboxListTile(
-      contentPadding: EdgeInsets.only(left: 16.0 + entry.depth * 18, right: 8),
+      contentPadding: EdgeInsets.only(left: 16.0 + entry.indent, right: 8),
       value: member.contains(list.id),
-      onChanged: smart || busy ? null : (v) => _toggle(list.id, v ?? false),
+      onChanged: !list.canAddBookmarks || busy
+          ? null
+          : (v) => _toggle(list.id, v ?? false),
       activeColor: AppColors.primary,
-      title: Text('${list.icon}  ${list.name}'),
+      title: Text('${entry.level}${list.icon}  ${list.name}'),
       subtitle: switch (error) {
-        String() => Text(error, style: const TextStyle(color: AppColors.destructive)),
+        String() => Text(
+          error,
+          style: const TextStyle(color: AppColors.destructive),
+        ),
         null when smart => const Text('Smart list — fills itself'),
+        null when !list.canAddBookmarks => const Text('View only'),
         null => null,
       },
     );

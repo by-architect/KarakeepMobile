@@ -190,7 +190,7 @@ class _Filters extends StatelessWidget {
     ArchivedScope() => 'Archived',
     ListScope(:final icon, :final name) => '$icon $name',
     TagScope(:final name) => '#$name',
-    CategoryScope(:final name) => name,
+    GroupScope(:final name) => name,
   };
 }
 

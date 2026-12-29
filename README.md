@@ -34,16 +34,16 @@ Karakeep Cloud) and read, sort and clean up your bookmarks from your phone.
 - "Show archived" filter, remembered along with the last opened list
 - Search with Karakeep's query language, limited to the open list or tag,
   with tappable syntax examples
-- Create lists (manual or smart, nested) and tags from the drawer
+- Create tags and manage nested manual and smart lists from the drawer
 - Subscribe to RSS and Atom feeds from **Add** and group posts in smart lists
-- Choose **Add category** in the drawer to combine lists and tags in one feed.
+- Choose **Add group** in the drawer to combine lists and tags in one feed.
   A bookmark appears once if it belongs to several of your selections. Use the
-  pencil to edit or delete the category. Your lists and tags stay in place.
+  pencil to edit or delete the group. Your lists and tags stay in place.
 - In a list, open **Filter → Prevent duplicate links** to change the default.
   Linkstow blocks additions and hides repeats only when the full web address
   and tag set match. Tag order doesn’t matter. Existing bookmarks stay on
   the server and still count toward the list total.
-- Linkstow remembers categories and each list’s duplicate setting for your
+- Linkstow remembers groups and each list’s duplicate setting for your
   account on this device.
 
 **Read**
@@ -110,6 +110,23 @@ own key, so switching between Play and the others means uninstalling first.
 
 Signing out removes the key from the phone. Karakeep doesn't let an API key
 revoke itself, so revoke it on the web if you no longer need it.
+
+### Organizing lists and groups
+
+Open the left drawer and use the menu beside a list you own. **Add sublist**
+starts a new list inside it. **Edit list** lets you change its name, icon,
+description or smart search. Choose another parent under **Inside** to move
+the whole branch, or select **Top level** to take it out of its parent.
+**Delete list** keeps the bookmarks and moves its immediate children to the
+top level.
+
+Tap a list name to open it or the arrow to collapse or expand its children.
+The drawer remembers collapsed branches for your account. Deeper lists show
+their level so there is still room for names and counts. All lists remain
+available in pickers, including ones in a collapsed branch.
+
+Use **Add group** to read several lists and tags together. Existing saved
+groups and the last group you opened carry over automatically.
 
 ### Subscribing to a feed
 

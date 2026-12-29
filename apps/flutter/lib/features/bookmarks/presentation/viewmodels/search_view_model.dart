@@ -140,7 +140,7 @@ class SearchViewModel extends Notifier<SearchState> with BookmarkFeedHost {
   }
 
   Future<BookmarkPage> _page(int generation, {String? cursor}) {
-    if (state.within case CategoryScope(isEmpty: true)) {
+    if (state.within case GroupScope(isEmpty: true)) {
       return Future.value(const BookmarkPage(bookmarks: []));
     }
     final query = _query();

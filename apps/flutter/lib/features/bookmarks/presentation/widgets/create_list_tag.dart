@@ -8,8 +8,12 @@ import '../../../../core/widgets/primary_button.dart';
 import '../../domain/entities/bookmark_list.dart';
 import '../viewmodels/lists_nav_view_model.dart';
 
-/// Returns the new list, or null if the sheet was closed without one.
-Future<BookmarkList?> showCreateListSheet(BuildContext context) {
+/// Returns the saved list, or null if the sheet was dismissed.
+Future<BookmarkList?> showListEditor(
+  BuildContext context, {
+  BookmarkList? existing,
+  String? parentId,
+}) {
   return showModalBottomSheet<BookmarkList>(
     context: context,
     isScrollControlled: true,
@@ -18,24 +22,29 @@ Future<BookmarkList?> showCreateListSheet(BuildContext context) {
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
     ),
-    builder: (_) => const _CreateListSheet(),
+    builder: (_) => _ListEditor(existing: existing, parentId: parentId),
   );
 }
 
-/// New list: name, emoji, manual or smart (saved search), optional parent.
-class _CreateListSheet extends ConsumerStatefulWidget {
-  const _CreateListSheet();
+class _ListEditor extends ConsumerStatefulWidget {
+  const _ListEditor({this.existing, this.parentId});
+
+  final BookmarkList? existing;
+  final String? parentId;
 
   @override
-  ConsumerState<_CreateListSheet> createState() => _CreateListSheetState();
+  ConsumerState<_ListEditor> createState() => _ListEditorState();
 }
 
-class _CreateListSheetState extends ConsumerState<_CreateListSheet> {
-  final _name = TextEditingController();
-  final _icon = TextEditingController(text: '📋');
-  final _query = TextEditingController();
-  var _kind = ListKind.manual;
-  String? _parentId;
+class _ListEditorState extends ConsumerState<_ListEditor> {
+  late final _name = TextEditingController(text: widget.existing?.name);
+  late final _icon = TextEditingController(text: widget.existing?.icon ?? '📋');
+  late final _query = TextEditingController(text: widget.existing?.query);
+  late final _description = TextEditingController(
+    text: widget.existing?.description,
+  );
+  late var _kind = widget.existing?.kind ?? ListKind.manual;
+  late String? _parentId = widget.existing?.parentId ?? widget.parentId;
   var _saving = false;
   String? _error;
 
@@ -44,16 +53,21 @@ class _CreateListSheetState extends ConsumerState<_CreateListSheet> {
     _name.dispose();
     _icon.dispose();
     _query.dispose();
+    _description.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
+    if (_saving) return;
     final name = _name.text.trim();
     final icon = _icon.text.trim();
     final query = _query.text.trim();
+    final description = _description.text.trim();
     final problem = switch (()) {
       _ when name.isEmpty => 'Give the list a name.',
       _ when name.length > 100 => 'Names can be at most 100 characters.',
+      _ when description.length > 500 =>
+        'Descriptions can be at most 500 characters.',
       _ when icon.isEmpty => 'Pick an emoji for the list.',
       _ when _kind == ListKind.smart && query.isEmpty =>
         'A smart list needs a search query.',
@@ -68,17 +82,36 @@ class _CreateListSheetState extends ConsumerState<_CreateListSheet> {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     try {
-      final list =
-          await ref.read(listsNavViewModelProvider.notifier).createList(
+      final vm = ref.read(listsNavViewModelProvider.notifier);
+      final existing = widget.existing;
+      final list = existing == null
+          ? await vm.createList(
+              name: name,
+              icon: icon,
+              kind: _kind,
+              query: _kind == ListKind.smart ? query : null,
+              parentId: _parentId,
+              description: description.isEmpty ? null : description,
+            )
+          : await vm.editList(
+              BookmarkList(
+                id: existing.id,
                 name: name,
                 icon: icon,
-                kind: _kind,
-                query: query,
+                kind: existing.kind,
+                query: existing.kind == ListKind.smart ? query : null,
                 parentId: _parentId,
-              );
+                description: description.isEmpty ? null : description,
+              ),
+            );
+      if (!mounted) return;
       navigator.pop(list);
       messenger.showSnackBar(
-        SnackBar(content: Text('Created ${list.icon} ${list.name}')),
+        SnackBar(
+          content: Text(
+            '${existing == null ? 'Created' : 'Saved'} ${list.icon} ${list.name}',
+          ),
+        ),
       );
     } on Failure catch (f) {
       if (mounted) setState(() => _error = f.message);
@@ -89,10 +122,12 @@ class _CreateListSheetState extends ConsumerState<_CreateListSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final parents = ref
-        .watch(listsNavViewModelProvider.select((s) => s.lists))
-        .where((e) => e.list.kind == ListKind.manual)
-        .toList();
+    final editing = widget.existing != null;
+    final options = ref
+        .watch(listsNavViewModelProvider)
+        .possibleParents(widget.existing?.id);
+    final missing =
+        _parentId != null && !options.any((e) => e.list.id == _parentId);
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -102,9 +137,13 @@ class _CreateListSheetState extends ConsumerState<_CreateListSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'New list',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+            Text(
+              editing
+                  ? 'Edit list'
+                  : widget.parentId == null
+                  ? 'New list'
+                  : 'New sublist',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 16),
             Row(
@@ -123,31 +162,38 @@ class _CreateListSheetState extends ConsumerState<_CreateListSheet> {
                   child: _Field(
                     controller: _name,
                     hint: 'Name',
-                    autofocus: true,
+                    autofocus: !editing,
                     onSubmitted: (_) => _save(),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 16),
-            SegmentedButton<ListKind>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: ListKind.manual, label: Text('Manual')),
-                ButtonSegment(
-                  value: ListKind.smart,
-                  label: Text('Smart'),
-                  icon: Icon(Icons.bolt_rounded, size: 16),
-                ),
-              ],
-              selected: {_kind},
-              onSelectionChanged: (s) => setState(() => _kind = s.single),
-            ),
-            const SizedBox(height: 8),
+            _Field(controller: _description, hint: 'Description (optional)'),
+            const SizedBox(height: 16),
+            if (!editing)
+              SegmentedButton<ListKind>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: ListKind.manual, label: Text('Manual')),
+                  ButtonSegment(
+                    value: ListKind.smart,
+                    label: Text('Smart'),
+                    icon: Icon(Icons.bolt_rounded, size: 16),
+                  ),
+                ],
+                selected: {_kind},
+                onSelectionChanged: (s) => setState(() => _kind = s.single),
+              ),
+            if (!editing) const SizedBox(height: 8),
             Text(
               _kind == ListKind.manual
-                  ? 'You add bookmarks to it yourself.'
-                  : 'Fills itself with everything matching a search.',
+                  ? (editing
+                        ? 'Manual list'
+                        : 'You add bookmarks to it yourself.')
+                  : (editing
+                        ? 'Smart list query'
+                        : 'Fills itself with everything matching a search.'),
               style: const TextStyle(fontSize: 13, color: AppColors.muted),
             ),
             if (_kind == ListKind.smart) ...[
@@ -158,24 +204,36 @@ class _CreateListSheetState extends ConsumerState<_CreateListSheet> {
                 style: const TextStyle(fontFamily: 'monospace', fontSize: 15),
               ),
             ],
-            if (parents.isNotEmpty) ...[
+            if (options.isNotEmpty || _parentId != null) ...[
               const SizedBox(height: 16),
-              DropdownButtonFormField<String?>(
-                initialValue: _parentId,
+              DropdownButtonFormField<String>(
+                initialValue: _parentId ?? '',
+                isExpanded: true,
                 dropdownColor: AppColors.popover,
                 decoration: _decoration(null, label: 'Inside'),
                 items: [
-                  const DropdownMenuItem(value: null, child: Text('Top level')),
-                  for (final e in parents)
+                  const DropdownMenuItem(value: '', child: Text('Top level')),
+                  if (missing)
+                    DropdownMenuItem(
+                      value: _parentId,
+                      enabled: false,
+                      child: const Text('Choose another parent'),
+                    ),
+                  for (final e in options)
                     DropdownMenuItem(
                       value: e.list.id,
-                      child: Text(
-                        '${'   ' * e.depth}${e.list.icon} ${e.list.name}',
-                        overflow: TextOverflow.ellipsis,
+                      child: Padding(
+                        padding: EdgeInsets.only(left: e.indent),
+                        child: Text(
+                          '${e.level}${e.list.icon} ${e.list.name}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                 ],
-                onChanged: (v) => setState(() => _parentId = v),
+                onChanged: (v) =>
+                    setState(() => _parentId = v == '' ? null : v),
               ),
             ],
             if (_error != null) ...[
@@ -184,7 +242,8 @@ class _CreateListSheetState extends ConsumerState<_CreateListSheet> {
             ],
             const SizedBox(height: 20),
             PrimaryButton(
-              label: 'Create list',
+              label: editing ? 'Save changes' : 'Create list',
+              loadingLabel: 'Saving…',
               loading: _saving,
               onPressed: _save,
             ),
@@ -230,8 +289,9 @@ class _CreateTagDialogState extends ConsumerState<_CreateTagDialog> {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     try {
-      final tag =
-          await ref.read(listsNavViewModelProvider.notifier).createTag(name);
+      final tag = await ref
+          .read(listsNavViewModelProvider.notifier)
+          .createTag(name);
       navigator.pop();
       messenger.showSnackBar(SnackBar(content: Text('Created #${tag.name}')));
     } on Failure catch (f) {

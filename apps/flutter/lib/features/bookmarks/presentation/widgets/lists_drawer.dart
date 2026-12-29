@@ -9,12 +9,12 @@ import '../../domain/entities/bookmark_list.dart';
 import '../../domain/entities/bookmark_scope.dart';
 import '../state/lists_nav_state.dart';
 import '../viewmodels/lists_nav_view_model.dart';
-import 'category_editor.dart';
 import 'create_list_tag.dart';
 import 'delete_list_tag.dart';
+import 'group_editor.dart';
 
 /// Left drawer: pick what the feed shows. Every row carries
-/// `unarchived / total`. Press and hold a list or tag to delete it.
+/// `unarchived / total`. Press and hold a list or tag for actions.
 class ListsDrawer extends ConsumerWidget {
   const ListsDrawer({
     super.key,
@@ -39,10 +39,10 @@ class ListsDrawer extends ConsumerWidget {
     final state = ref.watch(listsNavViewModelProvider);
     final vm = ref.read(listsNavViewModelProvider.notifier);
 
-    Future<void> editCategory([CategoryScope? category]) async {
-      final saved = await showCategoryEditor(
+    Future<void> editGroup([GroupScope? group]) async {
+      final saved = await showGroupEditor(
         context,
-        category: category,
+        group: group,
         onDeleted: onScopeDeleted,
       );
       if (context.mounted && saved != null) onSelect(saved);
@@ -52,18 +52,13 @@ class ListsDrawer extends ConsumerWidget {
       BookmarkScope scope, {
       required Widget leading,
       required String label,
-      int depth = 0,
-      bool smart = false,
       bool totalOnly = false,
-      ItemCount? count,
       ValueChanged<Offset>? onLongPress,
     }) {
       return _ScopeRow(
         leading: leading,
         label: label,
-        depth: depth,
-        smart: smart,
-        count: count ?? state.counts[scope.key],
+        count: state.counts[scope.key],
         totalOnly: totalOnly,
         selected: scope == selected,
         onTap: () => onSelect(scope),
@@ -87,9 +82,7 @@ class ListsDrawer extends ConsumerWidget {
       }
     }
 
-    Future<void> deleteList(BookmarkList list, Offset at) async {
-      if (!await showDeleteMenu(context, at: at, label: 'Delete list')) return;
-      if (!context.mounted) return;
+    Future<void> deleteList(BookmarkList list) async {
       final hasSublists = state.lists.any((e) => e.list.parentId == list.id);
       if (!await confirmDeleteList(context, list, hasSublists: hasSublists)) {
         return;
@@ -146,37 +139,37 @@ class ListsDrawer extends ConsumerWidget {
                       label: 'Archived',
                       totalOnly: true,
                     ),
-                    const _SectionHeader(title: 'CATEGORIES', legend: ''),
-                    for (final category in state.categories)
+                    const _SectionHeader(title: 'GROUPS', legend: ''),
+                    for (final group in state.groups)
                       Row(
                         children: [
                           Expanded(
                             child: scopeRow(
-                              category,
+                              group,
                               leading: const _RowIcon(
                                 Icons.folder_copy_outlined,
                               ),
-                              label: category.name,
-                              onLongPress: (_) => editCategory(category),
+                              label: group.name,
+                              onLongPress: (_) => editGroup(group),
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Edit ${category.name}',
+                            tooltip: 'Edit ${group.name}',
                             icon: const _RowIcon(Icons.edit_outlined),
-                            onPressed: () => editCategory(category),
+                            onPressed: () => editGroup(group),
                           ),
                         ],
                       ),
-                    _AddRow(label: 'Add category', onTap: editCategory),
+                    _AddRow(label: 'Add group', onTap: editGroup),
                     _SectionHeader(
                       title: 'LISTS',
                       legend: 'unarchived / total',
                       busy: state.counting,
                     ),
-                    ..._lists(state, scopeRow, vm, deleteList),
+                    ..._lists(state, vm, deleteList),
                     _AddRow(
                       label: 'Add list',
-                      onTap: () => showCreateListSheet(context),
+                      onTap: () => showListEditor(context),
                     ),
                     const _SectionHeader(
                       title: 'TAGS',
@@ -185,13 +178,17 @@ class ListsDrawer extends ConsumerWidget {
                     if (!state.tagsLoaded)
                       const _Loading()
                     else if (state.tagsError != null)
-                      _ErrorRetry(message: state.tagsError!, onRetry: vm.loadTags)
+                      _ErrorRetry(
+                        message: state.tagsError!,
+                        onRetry: vm.loadTags,
+                      )
                     else if (state.tags.isEmpty)
                       const _Hint('No tags yet.')
                     else ...[
-                      for (final tag in state.showAllTags
-                          ? state.tags
-                          : state.tags.take(topTags))
+                      for (final tag
+                          in state.showAllTags
+                              ? state.tags
+                              : state.tags.take(topTags))
                         scopeRow(
                           TagScope(id: tag.id, name: tag.name),
                           leading: const _RowIcon(Icons.tag_rounded),
@@ -235,50 +232,163 @@ class ListsDrawer extends ConsumerWidget {
     );
   }
 
-  List<Widget> _lists(
+  Iterable<Widget> _lists(
     ListsNavState state,
-    Widget Function(
-      BookmarkScope, {
-      required Widget leading,
-      required String label,
-      int depth,
-      bool smart,
-      bool totalOnly,
-      ItemCount? count,
-      ValueChanged<Offset>? onLongPress,
-    }) scopeRow,
     ListsNavViewModel vm,
-    Future<void> Function(BookmarkList list, Offset at) onDelete,
-  ) {
-    switch (state.status) {
-      case ListsStatus.loading when state.lists.isEmpty:
-        return const [_Loading()];
-      case ListsStatus.error:
-        return [
-          _ErrorRetry(
-            message: state.error ?? 'Couldn’t load lists.',
-            onRetry: vm.refresh,
-          ),
-        ];
-      case _ when state.lists.isEmpty:
-        return const [_Hint('No lists yet.')];
-      case _:
-        return [
-          for (final entry in state.lists)
-            scopeRow(
-              ListScope(
-                id: entry.list.id,
-                name: entry.list.name,
-                icon: entry.list.icon,
-              ),
-              leading: _Emoji(entry.list.icon),
-              label: entry.list.name,
-              depth: entry.depth,
-              smart: entry.list.kind == ListKind.smart,
-              onLongPress: (at) => onDelete(entry.list, at),
-            ),
-        ];
+    ValueChanged<BookmarkList> onDelete,
+  ) sync* {
+    if (state.error != null) {
+      yield _ErrorRetry(message: state.error!, onRetry: vm.refresh);
     }
+    if (state.lists.isEmpty) {
+      if (state.status == ListsStatus.loading) yield const _Loading();
+      if (state.status == ListsStatus.ready) yield const _Hint('No lists yet.');
+      return;
+    }
+    for (final entry in state.visibleLists) {
+      final list = entry.list;
+      final scope = ListScope(id: list.id, name: list.name, icon: list.icon);
+      yield _ListRow(
+        key: ValueKey(scope.key),
+        entry: entry,
+        count: state.counts[scope.key],
+        selected: scope == selected,
+        collapsed: state.collapsed.contains(list.id),
+        onToggle: () => vm.toggleList(list.id),
+        onTap: () => onSelect(scope),
+        onDelete: () => onDelete(list),
+      );
+    }
+  }
+}
+
+enum _ListAction { add, edit, delete }
+
+class _ListRow extends StatefulWidget {
+  const _ListRow({
+    super.key,
+    required this.entry,
+    required this.count,
+    required this.selected,
+    required this.collapsed,
+    required this.onToggle,
+    required this.onTap,
+    required this.onDelete,
+  });
+
+  final ListEntry entry;
+  final ItemCount? count;
+  final bool selected;
+  final bool collapsed;
+  final VoidCallback onToggle;
+  final VoidCallback onTap;
+  final VoidCallback onDelete;
+
+  @override
+  State<_ListRow> createState() => _ListRowState();
+}
+
+class _ListRowState extends State<_ListRow> {
+  final _menu = GlobalKey<PopupMenuButtonState<_ListAction>>();
+
+  @override
+  Widget build(BuildContext context) {
+    final entry = widget.entry;
+    final list = entry.list;
+    final collapsed = widget.collapsed;
+    return Padding(
+      padding: EdgeInsets.only(left: entry.indent),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 40,
+            child: entry.hasChildren
+                ? IconButton(
+                    tooltip:
+                        '${collapsed ? 'Expand' : 'Collapse'} ${list.name}',
+                    onPressed: widget.onToggle,
+                    icon: Icon(
+                      collapsed
+                          ? Icons.chevron_right_rounded
+                          : Icons.expand_more_rounded,
+                      color: AppColors.mutedForeground,
+                      size: 20,
+                    ),
+                  )
+                : entry.depth == 0
+                ? null
+                : const Icon(
+                    Icons.subdirectory_arrow_right_rounded,
+                    size: 16,
+                    color: AppColors.muted,
+                  ),
+          ),
+          Expanded(
+            child: _ScopeRow(
+              leading: _Emoji(list.icon),
+              label: list.name,
+              depth: entry.depth,
+              smart: list.kind == ListKind.smart,
+              count: widget.count,
+              selected: widget.selected,
+              onTap: widget.onTap,
+              onLongPress: list.canManage
+                  ? (_) => _menu.currentState?.showButtonMenu()
+                  : null,
+            ),
+          ),
+          SizedBox(
+            width: 40,
+            child: list.canManage
+                ? PopupMenuButton<_ListAction>(
+                    key: _menu,
+                    tooltip: 'Manage ${list.name}',
+                    color: AppColors.popover,
+                    icon: const _RowIcon(Icons.more_vert_rounded),
+                    onSelected: (action) {
+                      switch (action) {
+                        case _ListAction.add:
+                          showListEditor(context, parentId: list.id);
+                        case _ListAction.edit:
+                          showListEditor(context, existing: list);
+                        case _ListAction.delete:
+                          widget.onDelete();
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: _ListAction.add,
+                        child: ListTile(
+                          leading: Icon(Icons.create_new_folder_outlined),
+                          title: Text('Add sublist'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: _ListAction.edit,
+                        child: ListTile(
+                          leading: Icon(Icons.edit_outlined),
+                          title: Text('Edit list'),
+                        ),
+                      ),
+                      PopupMenuItem(
+                        value: _ListAction.delete,
+                        child: ListTile(
+                          textColor: AppColors.destructive,
+                          iconColor: AppColors.destructive,
+                          leading: Icon(Icons.delete_outline_rounded),
+                          title: Text('Delete list'),
+                        ),
+                      ),
+                    ],
+                  )
+                : const Tooltip(
+                    message: 'Shared list',
+                    child: _RowIcon(Icons.people_outline_rounded),
+                  ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -329,8 +439,10 @@ class _AccountHeader extends ConsumerWidget {
                       host,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style:
-                          const TextStyle(fontSize: 12, color: AppColors.muted),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.muted,
+                      ),
                     ),
                   ],
                 ),
@@ -404,7 +516,7 @@ class _ScopeRow extends StatefulWidget {
     required this.selected,
     required this.onTap,
     this.onLongPress,
-    this.depth = 0,
+    this.depth,
     this.smart = false,
     this.totalOnly = false,
   });
@@ -417,7 +529,7 @@ class _ScopeRow extends StatefulWidget {
 
   /// Gets where the finger is, to open a menu there.
   final ValueChanged<Offset>? onLongPress;
-  final int depth;
+  final int? depth;
   final bool smart;
 
   /// Only the total shows: Archived (its unarchived count is always 0).
@@ -454,40 +566,59 @@ class _ScopeRowState extends State<_ScopeRow> {
               ? null
               : () => onLongPress(_pressedAt ?? _center()),
           child: Padding(
-            padding:
-                EdgeInsets.fromLTRB(12.0 + widget.depth * 18, 11, 12, 11),
+            padding: EdgeInsets.symmetric(
+              horizontal: widget.depth == null ? 12 : 4,
+              vertical: 11,
+            ),
             child: Row(
               children: [
                 SizedBox(width: 22, child: Center(child: widget.leading)),
-                const SizedBox(width: 12),
+                SizedBox(width: widget.depth == null ? 12 : 6),
                 // Label (+ smart badge) takes the free space so counts
                 // line up on the right edge.
                 Expanded(
-                  child: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Flexible(
-                        child: Text(
-                          widget.label,
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              widget.label,
+                              maxLines: widget.depth == null ? 1 : 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: selected
+                                    ? AppColors.foreground
+                                    : AppColors.mutedForeground,
+                              ),
+                            ),
+                          ),
+                          if (widget.smart)
+                            const Padding(
+                              padding: EdgeInsets.only(left: 6),
+                              child: Icon(
+                                Icons.bolt_rounded,
+                                size: 14,
+                                color: AppColors.muted,
+                                semanticLabel: 'Smart list',
+                              ),
+                            ),
+                        ],
+                      ),
+                      if ((widget.depth ?? 0) > 3)
+                        Text(
+                          'Level ${widget.depth! + 1}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight:
-                                selected ? FontWeight.w600 : FontWeight.w400,
-                            color: selected
-                                ? AppColors.foreground
-                                : AppColors.mutedForeground,
-                          ),
-                        ),
-                      ),
-                      if (widget.smart)
-                        const Padding(
-                          padding: EdgeInsets.only(left: 6),
-                          child: Icon(
-                            Icons.bolt_rounded,
-                            size: 14,
+                          style: const TextStyle(
+                            fontSize: 11,
                             color: AppColors.muted,
-                            semanticLabel: 'Smart list',
                           ),
                         ),
                     ],
@@ -496,12 +627,18 @@ class _ScopeRowState extends State<_ScopeRow> {
                 if (countText != null)
                   Padding(
                     padding: const EdgeInsets.only(left: 8),
-                    child: Text(
-                      countText,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: AppColors.muted,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 74),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          countText,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: AppColors.muted,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -617,7 +754,11 @@ class _AddRow extends StatelessWidget {
             const SizedBox(
               width: 22,
               child: Center(
-                child: Icon(Icons.add_rounded, size: 20, color: AppColors.primary),
+                child: Icon(
+                  Icons.add_rounded,
+                  size: 20,
+                  color: AppColors.primary,
+                ),
               ),
             ),
             const SizedBox(width: 12),
