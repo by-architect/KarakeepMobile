@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/downloads/download_preferences.dart';
 import '../../../core/downloads/download_storage.dart';
 import '../../auth/presentation/viewmodels/session_controller.dart';
+import '../../bookmarks/bookmarks_providers.dart';
 import '../domain/settings_repository.dart';
 import '../settings_providers.dart';
 
@@ -162,3 +163,30 @@ class SettingsViewModel extends Notifier<SettingsState> {
 
 final settingsViewModelProvider =
     NotifierProvider<SettingsViewModel, SettingsState>(SettingsViewModel.new);
+
+/// Unlike device-wide playback preferences, permission to change a library
+/// belongs to the signed-in account on this server.
+class AutoRemoveSettings extends Notifier<Set<AutoRemoveScope>> {
+  @override
+  Set<AutoRemoveScope> build() => ref
+      .watch(settingsRepositoryProvider)
+      .autoRemoveFor(ref.watch(accountKeyProvider));
+
+  Future<void> setEnabled(AutoRemoveScope scope, bool enabled) async {
+    final next = {...state};
+    if (enabled) {
+      next.add(scope);
+    } else {
+      next.remove(scope);
+    }
+    state = next;
+    await ref
+        .read(settingsRepositoryProvider)
+        .setAutoRemoveFor(ref.read(accountKeyProvider), next);
+  }
+}
+
+final autoRemoveSettingsProvider =
+    NotifierProvider.autoDispose<AutoRemoveSettings, Set<AutoRemoveScope>>(
+      AutoRemoveSettings.new,
+    );

@@ -28,6 +28,9 @@ enum OrientationMode { system, portrait, landscape }
 /// What swiping a bookmark card does.
 enum SwipeAction { none, favourite, archive, addToList, addTag, delete }
 
+/// Places where the user has opted into checking for removed posts.
+enum AutoRemoveScope { lists, tags, archived }
+
 /// App preferences kept on this device.
 abstract interface class SettingsRepository {
   LinkOpenMode get linkOpenMode;
@@ -56,6 +59,9 @@ abstract interface class SettingsRepository {
   /// Ask "Delete bookmark?" first. When off, deleting relies on Undo.
   bool get confirmDelete;
   Future<void> setConfirmDelete(bool value);
+
+  Set<AutoRemoveScope> autoRemoveFor(String account);
+  Future<void> setAutoRemoveFor(String account, Set<AutoRemoveScope> scopes);
 
   DownloadPreferences get downloads;
   Future<void> setDownloads(DownloadPreferences value);

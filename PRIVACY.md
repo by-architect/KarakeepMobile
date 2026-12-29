@@ -1,6 +1,6 @@
 Privacy Policy for Linkstow
 
-Effective date: September 28, 2026
+Effective date: December 29, 2026
 
 Linkstow ("the app", "we") is an open-source mobile client for Karakeep, a bookmarking application. It is developed by by-architect and published under the GPL-3.0 license. Source code: https://github.com/by-architect/KarakeepMobile
 
@@ -28,6 +28,8 @@ Everything you do in the app (reading, searching, favoriting, archiving, deletin
 Third-party websites
 
 When you open a bookmark in the in-app viewer, the app may request the page, public post details, photos, or video streams from the site and its media providers. Videos may use the site's player. Link previews may also load images from those sites. Those websites can see your device's IP address and other standard request information, and they have their own privacy practices. Linkstow keeps your Karakeep key and custom request headers separate from these requests. You can use Karakeep's saved Reader view or open links in your browser instead.
+
+If you turn on Auto-remove deleted posts, Linkstow also checks eligible links with Reddit, Facebook, Instagram and YouTube while you browse your feed, even if you never open those posts. The site receives the post address and standard request information, including your IP address. These checks use no Karakeep credentials, custom headers or browser cookies. If the site confirms removal, Linkstow can delete the whole bookmark from your Karakeep server after giving you a chance to undo. You can turn off all three switches in Settings to stop these checks.
 
 What we do not do
 We do not collect personal data on any server we control.

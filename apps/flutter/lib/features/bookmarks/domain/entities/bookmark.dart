@@ -7,6 +7,7 @@ class Bookmark {
     this.title,
     this.archived = false,
     this.favourited = false,
+    this.hasCompleteFlags = true,
     this.note,
     this.summary,
     this.tags = const [],
@@ -21,6 +22,9 @@ class Bookmark {
   final String? title;
   final bool archived;
   final bool favourited;
+
+  /// Display defaults for missing fields must never authorize auto-removal.
+  final bool hasCompleteFlags;
   final String? note;
   final String? summary;
   final List<BookmarkTag> tags;
@@ -38,6 +42,7 @@ class Bookmark {
       title: title,
       archived: archived ?? this.archived,
       favourited: favourited ?? this.favourited,
+      hasCompleteFlags: hasCompleteFlags,
       note: note,
       summary: summary,
       tags: tags ?? this.tags,

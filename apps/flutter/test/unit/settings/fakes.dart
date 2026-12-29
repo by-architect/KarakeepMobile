@@ -20,6 +20,15 @@ class InMemorySettings implements SettingsRepository {
   SwipeAction swipeLeft = SwipeAction.favourite;
   @override
   bool confirmDelete = true;
+  final autoRemove = <String, Set<AutoRemoveScope>>{};
+  @override
+  Set<AutoRemoveScope> autoRemoveFor(String account) =>
+      autoRemove[account] ?? const {};
+  @override
+  Future<void> setAutoRemoveFor(
+    String account,
+    Set<AutoRemoveScope> scopes,
+  ) async => autoRemove[account] = scopes;
   @override
   DownloadPreferences downloads = const DownloadPreferences();
 

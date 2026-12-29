@@ -7,11 +7,13 @@ import 'data/datasources/remote/bookmarks_remote_data_source.dart';
 import 'data/repositories/bookmarks_repository_impl.dart';
 import 'data/repositories/media_downloader_impl.dart';
 import 'data/repositories/media_repository_impl.dart';
+import 'data/repositories/post_removal_checker.dart';
 import 'domain/entities/bookmark.dart';
 import 'domain/media_link.dart';
 import 'domain/repositories/bookmarks_repository.dart';
 import 'domain/repositories/home_preferences_repository.dart';
 import 'domain/repositories/media_repository.dart';
+import 'domain/social_post.dart';
 
 /// Composition root for the bookmarks feature.
 final bookmarksRepositoryProvider = Provider<BookmarksRepository>((ref) {
@@ -25,6 +27,13 @@ final mediaRepositoryProvider = Provider.autoDispose<MediaRepository>((ref) {
   ref.onDispose(repository.close);
   return repository;
 });
+
+final postRemovalCheckProvider =
+    Provider.autoDispose<Future<bool> Function(SocialPost)>((ref) {
+      final checker = PostRemovalChecker();
+      ref.onDispose(checker.close);
+      return checker.isRemoved;
+    });
 
 final mediaDownloaderProvider = Provider<MediaDownloader>((ref) {
   final downloader = MediaDownloaderImpl(ref.watch(bookmarksRepositoryProvider));

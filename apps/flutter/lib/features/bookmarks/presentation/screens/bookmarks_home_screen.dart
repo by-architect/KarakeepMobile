@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/router/app_router.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/widgets/inline_banner.dart';
+import '../../../settings/presentation/settings_view_model.dart';
+import '../../bookmarks_providers.dart';
 import '../../domain/entities/bookmark_scope.dart';
 import '../../domain/entities/sort_order.dart';
 import '../feed_host.dart';
@@ -15,6 +17,7 @@ import '../viewmodels/lists_nav_view_model.dart';
 import '../widgets/add_bookmark.dart';
 import '../widgets/bookmark_card.dart';
 import '../widgets/lists_drawer.dart';
+import '../widgets/post_cleanup_bar.dart';
 import '../widgets/swipeable_bookmark.dart';
 
 /// Home: the bookmark feed for the scope picked in the drawer.
@@ -28,6 +31,7 @@ class BookmarksHomeScreen extends ConsumerStatefulWidget {
 
 class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
   final _scrollController = ScrollController();
+  bool _drawerOpen = false;
 
   HomeFeedViewModel get _vm => ref.read(homeFeedViewModelProvider.notifier);
 
@@ -74,6 +78,7 @@ class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(homeFeedViewModelProvider);
+    final autoRemove = ref.watch(autoRemoveSettingsProvider);
     // Keep the drawer's data alive (and counting) while home is shown.
     ref.listen(
       listsNavViewModelProvider.select((s) => s.lists),
@@ -82,6 +87,7 @@ class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
 
     return Scaffold(
       onDrawerChanged: (open) {
+        setState(() => _drawerOpen = open);
         if (open) ref.read(listsNavViewModelProvider.notifier).refreshIfStale();
       },
       drawer: ListsDrawer(
@@ -131,6 +137,14 @@ class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
         onRefresh: _refresh,
         child: _body(state),
       ),
+      bottomNavigationBar: autoRemove.isEmpty
+          ? null
+          : PostCleanupBar(
+              key: ValueKey((ref.watch(accountKeyProvider), autoRemove)),
+              feed: state,
+              enabled: autoRemove,
+              drawerOpen: _drawerOpen,
+            ),
       floatingActionButton: FloatingActionButton(
         tooltip: 'Add',
         backgroundColor: AppColors.primary,

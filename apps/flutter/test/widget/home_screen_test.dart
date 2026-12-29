@@ -11,6 +11,7 @@ import 'package:linkstow/features/bookmarks/domain/entities/bookmark_list.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/bookmark_scope.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/bookmark.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/sort_order.dart';
+import 'package:linkstow/features/bookmarks/domain/social_post.dart';
 import 'package:linkstow/features/bookmarks/presentation/widgets/add_bookmark.dart';
 import 'package:linkstow/features/settings/domain/settings_repository.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,6 +30,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(1179, 2556),
     double pixelRatio = 3,
+    Future<bool> Function(SocialPost)? checkPost,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = pixelRatio;
@@ -44,6 +46,8 @@ void main() {
         overrides: [
           authRepositoryProvider.overrideWithValue(auth),
           bookmarksRepositoryProvider.overrideWithValue(bookmarks),
+          if (checkPost != null)
+            postRemovalCheckProvider.overrideWithValue(checkPost),
           homePreferencesProvider.overrideWithValue(prefs),
           ...settingsOverrides(settings: settings, cleaner: cleaner),
           imagePickProvider.overrideWithValue(
@@ -702,6 +706,218 @@ void main() {
     expect(find.text('Visible repeat'), findsOneWidget);
   });
 
+  group('auto-remove deleted posts', () {
+    const account = 'https://keep.example.com|u1';
+    const tag = BookmarkTag(id: 'T1', name: 'flutter');
+    const address = 'https://www.reddit.com/comments/abc/';
+    const checkDelay = Duration(seconds: 1);
+    const undoDelay = Duration(seconds: 8);
+
+    setUp(() {
+      TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      );
+      bookmarks.items['all'] = [
+        link('post', url: address, tags: [tag]),
+      ];
+      settings.autoRemove[account] = {AutoRemoveScope.tags};
+    });
+
+    testWidgets('all three switches are independent and off by default', (
+      tester,
+    ) async {
+      settings.autoRemove.clear();
+      var calls = 0;
+      await pumpSignedIn(
+        tester,
+        checkPost: (_) async {
+          calls++;
+          return true;
+        },
+      );
+      await tester.pump(undoDelay);
+      expect(calls, 0);
+      await openDrawer(tester);
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      final label = find.text('AUTO-REMOVE DELETED POSTS');
+      await tester.scrollUntilVisible(label, 240);
+      await Scrollable.ensureVisible(tester.element(label), alignment: .2);
+      await tester.pumpAndSettle();
+      for (final title in ['Lists', 'Tags', 'Archived']) {
+        final tile = find.widgetWithText(SwitchListTile, title);
+        expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+        await tester.tap(tile);
+        await tester.pumpAndSettle();
+        expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+      }
+      expect(settings.autoRemove[account], AutoRemoveScope.values.toSet());
+      await tester.tap(find.widgetWithText(SwitchListTile, 'Tags'));
+      await tester.pumpAndSettle();
+      expect(settings.autoRemove[account], {
+        AutoRemoveScope.lists,
+        AutoRemoveScope.archived,
+      });
+      await tester.pump(undoDelay);
+      expect(calls, 0);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pump(undoDelay);
+      expect(calls, 0);
+    });
+
+    testWidgets('a confirmed removal deletes everywhere after Undo expires', (
+      tester,
+    ) async {
+      bookmarks.items['tag:T1'] = [...bookmarks.items['all']!];
+      await pumpSignedIn(tester, checkPost: (_) async => true);
+      await tester.pump(checkDelay);
+      expect(find.text('Undo'), findsOneWidget);
+      expect(bookmarks.deleted, isEmpty);
+      await tester.pump(undoDelay);
+      await tester.pumpAndSettle();
+      expect(bookmarks.deleted, ['post']);
+      expect(bookmarks.items['tag:T1'], isEmpty);
+      expect(find.text('No bookmarks yet'), findsOneWidget);
+    });
+
+    testWidgets('Undo keeps the bookmark and does not retry it', (
+      tester,
+    ) async {
+      var checks = 0;
+      await pumpSignedIn(
+        tester,
+        checkPost: (_) async {
+          checks++;
+          return true;
+        },
+      );
+      await tester.pump(checkDelay);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 30));
+      expect(find.text('Article post'), findsOneWidget);
+      expect(bookmarks.deleted, isEmpty);
+      expect(checks, 1);
+    });
+
+    testWidgets('leaving the feed cancels a pending removal', (tester) async {
+      await pumpSignedIn(tester, checkPost: (_) async => true);
+      await tester.pump(checkDelay);
+      expect(find.text('Undo'), findsOneWidget);
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
+      await tester.pump(undoDelay);
+      expect(bookmarks.deleted, isEmpty);
+    });
+
+    testWidgets('the drawer cannot cover a running Undo timer', (tester) async {
+      await pumpSignedIn(tester, checkPost: (_) async => true);
+      await tester.pump(checkDelay);
+      expect(find.text('Undo'), findsOneWidget);
+      await openDrawer(tester);
+      await tester.pump(undoDelay);
+      expect(bookmarks.deleted, isEmpty);
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('AUTO-REMOVE DELETED POSTS'),
+        240,
+      );
+      final tags = find.widgetWithText(SwitchListTile, 'Tags');
+      await Scrollable.ensureVisible(tester.element(tags), alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.tap(tags);
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.pump(undoDelay);
+      expect(settings.autoRemove[account], isEmpty);
+      expect(bookmarks.deleted, isEmpty);
+    });
+
+    testWidgets('backgrounding the app cancels the Undo timer', (tester) async {
+      await pumpSignedIn(tester, checkPost: (_) async => true);
+      await tester.pump(checkDelay);
+      expect(find.text('Undo'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump(undoDelay);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsNothing);
+      expect(bookmarks.deleted, isEmpty);
+    });
+
+    testWidgets('unknown list membership prevents even the public lookup', (
+      tester,
+    ) async {
+      bookmarks = _UnavailableMembership(items: bookmarks.items);
+      var checks = 0;
+      await pumpSignedIn(
+        tester,
+        checkPost: (_) async {
+          checks++;
+          return true;
+        },
+      );
+      await tester.pump(checkDelay);
+      await tester.pump(undoDelay);
+      expect(checks, 0);
+      expect(bookmarks.deleted, isEmpty);
+      expect(find.text('Article post'), findsOneWidget);
+    });
+
+    testWidgets('protected and live posts do not block a later removed post', (
+      tester,
+    ) async {
+      bookmarks.items['all'] = [
+        link('favorite', url: address, tags: [tag], favourited: true),
+        link('listed', url: address, tags: [tag]),
+        link('live', url: 'https://www.facebook.com/reel/123', tags: [tag]),
+        link('post', url: address, tags: [tag]),
+      ];
+      bookmarks.listMembership['listed'] = {'L1'};
+      final checked = <SocialSite>[];
+      await pumpSignedIn(
+        tester,
+        checkPost: (post) async {
+          checked.add(post.site);
+          return post.site == SocialSite.reddit;
+        },
+      );
+      await tester.pump(const Duration(seconds: 4));
+      expect(checked, [SocialSite.facebook, SocialSite.reddit]);
+      expect(find.text('Undo'), findsOneWidget);
+      await tester.pump(undoDelay);
+      await tester.pumpAndSettle();
+      expect(bookmarks.deleted, ['post']);
+    });
+
+    testWidgets('a new favorite on the server cancels deletion', (
+      tester,
+    ) async {
+      await pumpSignedIn(tester, checkPost: (_) async => true);
+      await tester.pump(checkDelay);
+      expect(find.text('Undo'), findsOneWidget);
+      await bookmarks.setFavourited('post', true);
+      await tester.pump(undoDelay);
+      expect(bookmarks.deleted, isEmpty);
+    });
+
+    testWidgets('a failed delete restores the card and explains why', (
+      tester,
+    ) async {
+      bookmarks.failing.add('post');
+      await pumpSignedIn(tester, checkPost: (_) async => true);
+      await tester.pump(checkDelay);
+      await tester.pump(undoDelay);
+      await tester.pumpAndSettle();
+      expect(bookmarks.deleted, isEmpty);
+      expect(find.text('Article post'), findsOneWidget);
+      expect(find.textContaining('Couldn’t auto-remove'), findsOneWidget);
+    });
+  });
+
   testWidgets('settings apply saved rotation and keep auto-archive opt-in', (
     tester,
   ) async {
@@ -838,4 +1054,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Article b'), findsOneWidget);
   });
+}
+
+class _UnavailableMembership extends FakeBookmarksRepository {
+  _UnavailableMembership({required super.items});
+
+  @override
+  Future<Set<String>> listIdsOf(String bookmarkId) async =>
+      throw const NetworkFailure();
 }

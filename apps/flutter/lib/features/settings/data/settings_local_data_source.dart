@@ -84,6 +84,21 @@ class SettingsLocalDataSource implements SettingsRepository {
       _prefs.setBool(_confirmDeleteKey, value);
 
   @override
+  Set<AutoRemoveScope> autoRemoveFor(String account) {
+    final names = _prefs.getStringList('settings.autoRemove.$account');
+    return {
+      for (final scope in AutoRemoveScope.values)
+        if (names?.contains(scope.name) == true) scope,
+    };
+  }
+
+  @override
+  Future<void> setAutoRemoveFor(String account, Set<AutoRemoveScope> scopes) =>
+      _prefs.setStringList('settings.autoRemove.$account', [
+        for (final scope in scopes) scope.name,
+      ]);
+
+  @override
   DownloadPreferences get downloads {
     final values = _prefs.getStringList(_downloadsKey);
     if (values case [final id, final name, final mode]

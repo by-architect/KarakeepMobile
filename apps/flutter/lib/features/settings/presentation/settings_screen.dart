@@ -23,6 +23,7 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(settingsViewModelProvider);
     final vm = ref.read(settingsViewModelProvider.notifier);
+    final autoRemove = ref.watch(autoRemoveSettingsProvider);
     final session = ref.watch(currentSessionProvider);
     final showArchived = ref.watch(
       homeFeedViewModelProvider.select((s) => s.showArchived),
@@ -116,7 +117,7 @@ class SettingsScreen extends ConsumerWidget {
               SwitchListTile(
                 title: const Text('Ask before deleting'),
                 subtitle: const Text(
-                  'When off, deleting is instant — you still get Undo.',
+                  'Applies to manual deletes. You still get Undo.',
                   style: TextStyle(fontSize: 13, color: AppColors.muted),
                 ),
                 value: state.confirmDelete,
@@ -161,6 +162,33 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          GroupedSection(
+            label: 'Auto-remove deleted posts',
+            footer: const Text(
+              'While you browse, Linkstow checks posts with Reddit, Facebook, '
+              'Instagram and YouTube. If the site confirms removal, Linkstow '
+              'deletes the bookmark everywhere after a chance to undo. '
+              'Every category the bookmark belongs to must be on. '
+              'Favorites are always kept.',
+            ),
+            children: [
+              for (final scope in AutoRemoveScope.values)
+                SwitchListTile(
+                  title: Text(switch (scope) {
+                    AutoRemoveScope.lists => 'Lists',
+                    AutoRemoveScope.tags => 'Tags',
+                    AutoRemoveScope.archived => 'Archived',
+                  }),
+                  value: autoRemove.contains(scope),
+                  activeThumbColor: AppColors.foreground,
+                  activeTrackColor: AppColors.primary,
+                  onChanged: (value) => ref
+                      .read(autoRemoveSettingsProvider.notifier)
+                      .setEnabled(scope, value),
+                ),
             ],
           ),
           const SizedBox(height: 24),

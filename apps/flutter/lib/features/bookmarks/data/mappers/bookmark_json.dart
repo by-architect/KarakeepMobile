@@ -12,6 +12,11 @@ abstract final class BookmarkJson {
       title: json['title'] as String?,
       archived: json['archived'] == true,
       favourited: json['favourited'] == true,
+      hasCompleteFlags:
+          json['archived'] is bool &&
+          json['favourited'] is bool &&
+          tags is List &&
+          tags.every((t) => t is Map<String, Object?>),
       note: json['note'] as String?,
       summary: json['summary'] as String?,
       tags: tags is List

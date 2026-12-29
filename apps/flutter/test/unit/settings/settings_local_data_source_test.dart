@@ -52,6 +52,20 @@ void main() {
     expect(second.swipeLeft, SwipeAction.none);
   });
 
+  test('auto-remove is opt-in and remembered separately per account', () async {
+    final first = await launch();
+    expect(first.autoRemoveFor('a'), isEmpty);
+    const choices = {AutoRemoveScope.lists, AutoRemoveScope.archived};
+    await first.setAutoRemoveFor('a', choices);
+    final second = await launch();
+    expect(second.autoRemoveFor('a'), choices);
+    expect(second.autoRemoveFor('b'), isEmpty);
+    await second.setAutoRemoveFor('a', {AutoRemoveScope.tags});
+    expect((await launch()).autoRemoveFor('a'), {AutoRemoveScope.tags});
+    await second.setAutoRemoveFor('a', {});
+    expect((await launch()).autoRemoveFor('a'), isEmpty);
+  });
+
   test('downloads ask by default and remember the folder across launches', () async {
     final settings = await launch();
     expect(settings.downloads.askEveryTime, isTrue);

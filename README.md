@@ -67,6 +67,8 @@ Karakeep Cloud) and read, sort and clean up your bookmarks from your phone.
 - Undo on every action; deletes are only sent to the server once the Undo
   window has passed
 - Optional "Ask before deleting"
+- Optional removal of bookmarks for deleted social posts, with separate
+  switches for lists, tags and archived bookmarks
 
 ## Requirements
 
@@ -129,6 +131,29 @@ available in pickers, including ones in a collapsed branch.
 
 Use **Add group** to read several lists and tags together. Existing saved
 groups and the last group you opened carry over automatically.
+
+### Auto-remove deleted posts
+
+Open **Settings → Auto-remove deleted posts** to turn on **Lists**,
+**Tags** or **Archived**. All three start off. Linkstow remembers your
+choices for this account on this device.
+
+Every switch that applies to a bookmark must be on. For example, turn on
+**Tags** alone to clean up tagged links outside lists and the archive.
+A tagged link in a list needs both **Tags** and **Lists**. If it is also
+archived, it needs all three. Favorites and links with none of these
+categories always stay.
+
+While the home feed is open, Linkstow checks loaded posts one at a time
+with Reddit, Facebook, Instagram and YouTube. It skips uncertain results,
+including sign-in pages, failed requests and ordinary “not found” pages.
+Some sites hide the reason a post is unavailable, so those links stay too.
+
+When the site confirms removal, you have eight seconds to tap **Undo**
+before Linkstow deletes the **whole bookmark** from Karakeep, including
+every list and tag. The manual delete prompt does not apply. Leaving the
+feed during that window cancels the deletion. To protect a bookmark from
+future checks, add it to Favorites.
 
 ### Subscribing to a feed
 
