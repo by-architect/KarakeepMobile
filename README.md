@@ -53,7 +53,9 @@ Karakeep Cloud) and read, sort and clean up your bookmarks from your phone.
   by Karakeep
 - Swipe through photos in supported Instagram and Reddit galleries and
   pinch to zoom
-- Download individual photos and videos to a folder you choose
+- Download individual photos, videos and PDFs to a folder you choose
+- Browse photos and videos in **Reels** with optional auto-archive
+- Remember your preferred view and lock the app in portrait or landscape
 - Swipe left/right for the next/previous bookmark
 - Toolbar: lists, favorite, share, open in browser, archive, delete, tags,
   copy link
@@ -161,11 +163,31 @@ choose **Media**, **Browser** for the original post or **Reader** for the
 saved article. Some sites require sign-in or restrict playback. If a post
 cannot be shown as media, use **View original** or **Open in browser**.
 
-### Downloading photos and videos
+### Reels and orientation
 
-Tap **Download** beside the full-screen button to save the current photo or
-video. In a gallery, swipe to the item you want first. You can cancel while
-the file downloads.
+Tap the arrow next to the full-screen button, or hold the button, to choose
+**Standard view**, **Full screen** or **Reels**. Linkstow remembers the
+choice. Back temporarily shows the regular toolbar. You can also switch
+Reels on or off in **Settings → Media and rotation**.
+
+In Reels, swipe **down** for the next media bookmark in the open feed or
+search and **up** to go back. Swipe sideways within a gallery. Use the
+buttons on the right to add the current bookmark to a list, favorite it,
+archive it, change tags or share. **More** holds the remaining actions.
+
+**Auto-archive seen reels** is off by default. Turn it on in Settings to
+archive the previous bookmark on your server when you swipe past loaded
+media to another reel. Tap **Undo** to restore it. Zooming, moving between
+gallery items and closing the viewer leave the bookmark unchanged.
+
+Choose **System**, **Portrait** or **Landscape** from the rotation button
+or Settings. The choice applies to the whole app and survives a restart.
+
+### Downloading media
+
+Tap **Download** in the viewer to save the current photo, video or PDF.
+In a gallery, swipe to the item you want first. You can cancel while the
+file downloads.
 
 By default, your phone asks where to save each file. To save automatically,
 open **Settings → Downloads → Download folder** and choose a folder. Turn
@@ -173,9 +195,10 @@ on **Ask every time** to pick a location for each download again. Linkstow
 remembers the folder until you tap **Forget folder**. Clearing the cache
 leaves your downloads in place.
 
-The button appears when Karakeep or the site provides a file. Some embedded
-players and live streams only support playback. Reddit's separate video file
-may lack the audio track you hear when streaming.
+The button stays available for embedded players and streams. Linkstow checks
+for a saved copy in Karakeep or a public file and tells you when the site
+only allows playback. Reddit's separate video file may lack the audio track
+you hear when streaming.
 
 ## Building from source
 

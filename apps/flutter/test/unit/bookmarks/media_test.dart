@@ -91,6 +91,12 @@ void main() {
         mediaLink('https://i.redd.it/pic.JPG?size=203')!.source,
         MediaSource.photo,
       );
+      for (final extension in ['heic', 'HEIF']) {
+        expect(
+          mediaLink('https://example.org/camera.$extension?full=1')!.source,
+          MediaSource.photo,
+        );
+      }
       expect(
         mediaLink('https://v.redd.it/abc123')!.url.path,
         '/abc123/HLSPlaylist.m3u8',
@@ -357,15 +363,119 @@ void main() {
   group('resolving a bookmark', () {
     late FakeServerAdapter server;
     late MediaRepositoryImpl repository;
+    late FakeBookmarksRepository bookmarks;
 
     setUp(() {
       server = FakeServerAdapter({});
-      repository = MediaRepositoryImpl(
-        FakeBookmarksRepository(),
-        adapter: server,
-      );
+      bookmarks = FakeBookmarksRepository();
+      repository = MediaRepositoryImpl(bookmarks, adapter: server);
       addTearDown(repository.close);
     });
+
+    test(
+      'uses a newly saved server video only for the matching bookmark',
+      () async {
+        const url = 'https://youtu.be/M7lc1UVf-VE';
+        final original = link('abc', url: url);
+        final fresh = BookmarkJson.bookmark({
+          'id': original.id,
+          'createdAt': '2026-01-01T12:00:00Z',
+          'content': {'type': 'link', 'url': url},
+          'assets': [
+            {'assetType': 'video', 'id': 'finished'},
+          ],
+        });
+        bookmarks.items['all'] = [fresh];
+        final player = (await repository.resolve(
+          original.content as LinkContent,
+        )).single;
+        final file = await repository.findDownload(
+          original,
+          item: player,
+          inGallery: false,
+        );
+        expect(file?.assetId, 'finished');
+        expect(file?.video, isTrue);
+        expect(
+          await repository.findDownload(
+            original,
+            item: player,
+            inGallery: true,
+          ),
+          isNull,
+        );
+        expect(server.requests, isEmpty);
+      },
+    );
+
+    test('a public reel can supply a video but never a poster', () async {
+      final original = link('abc', url: 'https://instagram.com/reel/Code/');
+      bookmarks.items['all'] = [original];
+      final player = (await repository.resolve(original.content as LinkContent))
+          .single;
+      Future<MediaFile?> download() =>
+          repository.findDownload(original, item: player, inGallery: false);
+      server.routes['GET /p/Code/embed/'] = (_) => (
+        status: 200,
+        body: '<meta property="og:image" content="https://cdn.example/preview.jpg">',
+      );
+      expect(await download(), isNull);
+      server.routes['GET /p/Code/embed/'] = (_) => (
+        status: 200,
+        body: '<video src="https://cdn.example/video.mp4"></video>',
+      );
+      expect((await download())?.url?.path, '/video.mp4');
+      for (final request in server.requests) {
+        expect(request.headers, isNot(contains('Authorization')));
+        expect(request.headers, isNot(contains('Cookie')));
+      }
+    });
+
+    test(
+      'a Reddit playlist only downloads a video from the same post',
+      () async {
+        final original = link('abc', url: 'https://v.redd.it/abc');
+        bookmarks.items['all'] = [original];
+        final stream = (await repository.resolve(
+          original.content as LinkContent,
+        )).single;
+        expect(stream.download, isNull);
+        server.routes['GET /abc/DASHPlaylist.mpd'] = (_) => (
+          status: 200,
+          body: '''<MPD><Period>
+          <BaseURL>DASH_360.mp4</BaseURL>
+          <BaseURL>https://v.redd.it/abc/DASH_720.mp4?x=1&amp;y=2</BaseURL>
+          <BaseURL>DASH_AUDIO_128.mp4</BaseURL>
+          <BaseURL>https://elsewhere.example/abc/DASH_1080.mp4</BaseURL>
+          <BaseURL>file:///abc/DASH_1920.mp4</BaseURL>
+          <BaseURL>../wrong/DASH_2160.mp4</BaseURL>
+        </Period></MPD>''',
+        );
+        final file = await repository.findDownload(
+          original,
+          item: stream,
+          inGallery: false,
+        );
+        expect(
+          file?.url.toString(),
+          'https://v.redd.it/abc/DASH_720.mp4?x=1&y=2',
+        );
+        expect(file?.video, isTrue);
+        expect(
+          server.requests.single.headers,
+          isNot(contains('Authorization')),
+        );
+        server.routes.clear();
+        expect(
+          await repository.findDownload(
+            original,
+            item: stream,
+            inGallery: false,
+          ),
+          isNull,
+        );
+      },
+    );
 
     test(
       'saved video is signed on the server before contacting the website',
@@ -410,6 +520,21 @@ void main() {
         }
       },
     );
+
+    test('a Facebook player can provide a file after playback starts', () async {
+      final original = link('abc', url: 'https://www.facebook.com/watch?v=123');
+      bookmarks.items['all'] = [original];
+      final player = (await repository.resolve(original.content as LinkContent)).single;
+      expect(player.kind, MediaKind.player);
+      server.routes['GET /plugins/video.php'] = (_) => (
+        status: 200,
+        body: '{"hd_src":"https://cdn.example/full.mp4"}',
+      );
+      final file = await repository.findDownload(original, item: player, inGallery: false);
+      expect(file?.url?.path, '/full.mp4');
+      expect(file?.video, isTrue);
+      expect(server.requests.last.headers, isNot(contains('Authorization')));
+    });
 
     test(
       'failed public requests fall back without sending the preview image',

@@ -14,10 +14,18 @@ import '../../domain/media_link.dart';
 /// Plays directly from the network. No Karakeep headers are passed to the
 /// device player, even for a temporary signed URL from our own server.
 class StreamPlayer extends StatefulWidget {
-  const StreamPlayer({super.key, required this.url, required this.fallback});
+  const StreamPlayer({
+    super.key,
+    required this.url,
+    required this.fallback,
+    this.loop = false,
+    this.onReady,
+  });
 
   final Uri url;
   final Widget fallback;
+  final bool loop;
+  final VoidCallback? onReady;
 
   @override
   State<StreamPlayer> createState() => _StreamPlayerState();
@@ -26,6 +34,7 @@ class StreamPlayer extends StatefulWidget {
 class _StreamPlayerState extends State<StreamPlayer> {
   late final _controller = VideoPlayerController.networkUrl(widget.url);
   bool _failed = false;
+  Timer? _timeout;
 
   @override
   void initState() {
@@ -34,16 +43,35 @@ class _StreamPlayerState extends State<StreamPlayer> {
   }
 
   Future<void> _start() async {
+    _timeout = Timer(const Duration(seconds: 20), () {
+      if (mounted) setState(() => _failed = true);
+    });
     try {
-      await _controller.initialize().timeout(const Duration(seconds: 20));
+      await _controller.initialize();
+      _timeout?.cancel();
+      if (!mounted || _failed) return;
+      if (widget.loop) await _controller.setLooping(true);
       if (mounted) await _controller.play();
+      if (mounted && !_controller.value.hasError) widget.onReady?.call();
     } on Exception {
+      _timeout?.cancel();
       if (mounted) setState(() => _failed = true);
     }
   }
 
   @override
+  void didUpdateWidget(StreamPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.loop != oldWidget.loop && _controller.value.isInitialized) {
+      _controller.setLooping(widget.loop);
+      // Switching to Reels after the clip ended should start its first loop.
+      if (widget.loop && _controller.value.isCompleted) _controller.play();
+    }
+  }
+
+  @override
   void dispose() {
+    _timeout?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -234,12 +262,16 @@ class EmbeddedPlayer extends StatefulWidget {
     required this.isolateVideo,
     required this.onVideoSource,
     required this.fallback,
+    this.onReady,
+    this.loop = false,
   });
 
   final Uri url;
   final bool isolateVideo;
   final ValueChanged<Uri> onVideoSource;
   final Widget fallback;
+  final VoidCallback? onReady;
+  final bool loop;
 
   @override
   State<EmbeddedPlayer> createState() => _EmbeddedPlayerState();
@@ -273,9 +305,32 @@ class _EmbeddedPlayerState extends State<EmbeddedPlayer> {
   }
 
   void _ready() {
-    if (!mounted || _failed) return;
+    if (!mounted || _failed || !_loading) return;
     _timeout?.cancel();
     setState(() => _loading = false);
+    if (widget.isolateVideo) _setLoop();
+    widget.onReady?.call();
+  }
+
+  @override
+  void didUpdateWidget(EmbeddedPlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_loading &&
+        !_failed &&
+        widget.isolateVideo &&
+        oldWidget.loop != widget.loop) {
+      _setLoop();
+    }
+  }
+
+  Future<void> _setLoop() async {
+    try {
+      await _controller.runJavaScript(
+        'document.querySelector("video[data-linkstow]").loop = ${widget.loop};',
+      );
+    } on PlatformException {
+      // The page may have removed its player.
+    }
   }
 
   // The player can appear after the document finishes loading.

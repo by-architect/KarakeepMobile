@@ -15,6 +15,8 @@ class BookmarkMediaView extends StatelessWidget {
     required this.media,
     required this.onSelection,
     this.singlePhotoPages,
+    this.reelPages,
+    this.onReady,
     required this.onRetry,
     required this.onOriginal,
   });
@@ -22,8 +24,10 @@ class BookmarkMediaView extends StatelessWidget {
   final AsyncValue<List<MediaItem>> media;
   final void Function(MediaItem item, MediaFile? file) onSelection;
   final PageController? singlePhotoPages;
+  final PageController? reelPages;
+  final VoidCallback? onReady;
   final VoidCallback onRetry;
-  final VoidCallback onOriginal;
+  final VoidCallback? onOriginal;
 
   @override
   Widget build(BuildContext context) {
@@ -49,10 +53,11 @@ class BookmarkMediaView extends StatelessWidget {
               alignment: WrapAlignment.center,
               children: [
                 TextButton(onPressed: onRetry, child: const Text('Try again')),
-                TextButton(
-                  onPressed: onOriginal,
-                  child: const Text('View original'),
-                ),
+                if (onOriginal != null)
+                  TextButton(
+                    onPressed: onOriginal,
+                    child: const Text('View original'),
+                  ),
               ],
             ),
           ],
@@ -66,6 +71,8 @@ class BookmarkMediaView extends StatelessWidget {
       items: items,
       onSelection: onSelection,
       singlePhotoPages: singlePhotoPages,
+      reelPages: reelPages,
+      onReady: onReady,
       fallback: fallback,
     );
   }
@@ -77,21 +84,30 @@ class _Gallery extends StatefulWidget {
     required this.items,
     required this.onSelection,
     required this.singlePhotoPages,
+    required this.reelPages,
+    required this.onReady,
     required this.fallback,
   });
 
   final List<MediaItem> items;
   final void Function(MediaItem item, MediaFile? file) onSelection;
   final PageController? singlePhotoPages;
+  final PageController? reelPages;
+  final VoidCallback? onReady;
   final Widget fallback;
 
   @override
   State<_Gallery> createState() => _GalleryState();
 }
 
-class _GalleryState extends State<_Gallery> {
+class _GalleryState extends State<_Gallery> with AutomaticKeepAliveClientMixin {
   final _pages = PageController();
   int _index = 0;
+
+  // The viewer only builds a gallery for the active bookmark. Keep it
+  // attached while a removed earlier bookmark shifts it to a new page.
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void dispose() {
@@ -107,12 +123,20 @@ class _GalleryState extends State<_Gallery> {
 
   Widget _item(int index) {
     final item = widget.items[index];
+    void ready() {
+      if (mounted && index == _index) widget.onReady?.call();
+    }
+
     if (item.kind == MediaKind.photo) {
       return _Photo(
         pages: widget.items.length > 1 ? _pages : widget.singlePhotoPages,
+        reelPages: widget.reelPages,
         child: Center(
           child: BookmarkImage(
-            image: ExternalImage(item.url.toString()),
+            image: item.assetId == null
+                ? ExternalImage(item.url.toString())
+                : ServerImage(item.assetId!),
+            onReady: ready,
             fit: BoxFit.contain,
             fallback: widget.fallback,
           ),
@@ -121,10 +145,17 @@ class _GalleryState extends State<_Gallery> {
     }
     if (index != _index) return const SizedBox.expand();
     return item.kind == MediaKind.video
-        ? StreamPlayer(url: item.url, fallback: widget.fallback)
+        ? StreamPlayer(
+            url: item.url,
+            fallback: widget.fallback,
+            loop: widget.reelPages != null,
+            onReady: ready,
+          )
         : EmbeddedPlayer(
             url: item.url,
             isolateVideo: item.kind == MediaKind.webVideo,
+            loop: widget.reelPages != null,
+            onReady: ready,
             onVideoSource: (url) {
               if (mounted && index == _index) {
                 widget.onSelection(item, MediaFile.videoFile(url));
@@ -136,6 +167,7 @@ class _GalleryState extends State<_Gallery> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final count = widget.items.length;
     if (count == 1) return _item(0);
     return Column(
@@ -177,12 +209,17 @@ class _GalleryState extends State<_Gallery> {
 }
 
 /// The scale recognizer and PageView otherwise race to claim a fast swipe.
-/// Let the photo handle the gesture and pass a single finger's horizontal
-/// movement to PageView only when the whole photo fits.
+/// Forward an unzoomed one-finger drag to the horizontal gallery or the
+/// vertical reel feed. Two fingers and zoomed pans belong to the photo.
 class _Photo extends StatefulWidget {
-  const _Photo({required this.pages, required this.child});
+  const _Photo({
+    required this.pages,
+    required this.reelPages,
+    required this.child,
+  });
 
   final PageController? pages;
+  final PageController? reelPages;
   final Widget child;
 
   @override
@@ -193,6 +230,7 @@ class _PhotoState extends State<_Photo> {
   final _transform = TransformationController();
   Drag? _drag;
   Offset? _start;
+  bool _vertical = false;
 
   @override
   void dispose() {
@@ -209,30 +247,37 @@ class _PhotoState extends State<_Photo> {
       maxScale: 5,
       onInteractionStart: (details) {
         _start =
-            widget.pages != null &&
+            (widget.pages != null || widget.reelPages != null) &&
                 details.pointerCount == 1 &&
                 _transform.value.getMaxScaleOnAxis() <= 1.001
             ? details.focalPoint
             : null;
       },
       onInteractionUpdate: (details) {
-        // Wait for horizontal movement before starting the page drag.
-        // Otherwise the scroller blocks the second finger of a pinch.
+        if (details.pointerCount != 1) {
+          _start = null;
+          _drag?.cancel();
+          _drag = null;
+          return;
+        }
         if (_start case final start?) {
           final movement = details.focalPoint - start;
           if (movement.distance <= kTouchSlop) return;
           _start = null;
-          if (movement.dx.abs() <= movement.dy.abs()) return;
-          _drag = widget.pages!.position.drag(
+          _vertical = movement.dy.abs() > movement.dx.abs();
+          final pages = _vertical ? widget.reelPages : widget.pages;
+          if (pages == null || !pages.hasClients) return;
+          _drag = pages.position.drag(
             DragStartDetails(globalPosition: start),
             () => _drag = null,
           );
         }
-        final dx = details.focalPointDelta.dx;
+        final delta = details.focalPointDelta;
+        final amount = _vertical ? delta.dy : delta.dx;
         _drag?.update(
           DragUpdateDetails(
-            delta: Offset(dx, 0),
-            primaryDelta: dx,
+            delta: _vertical ? Offset(0, amount) : Offset(amount, 0),
+            primaryDelta: amount,
             globalPosition: details.focalPoint,
           ),
         );
@@ -243,11 +288,14 @@ class _PhotoState extends State<_Photo> {
           _drag?.cancel();
           return;
         }
-        final dx = details.velocity.pixelsPerSecond.dx;
+        final velocity = details.velocity.pixelsPerSecond;
+        final speed = _vertical ? velocity.dy : velocity.dx;
         _drag?.end(
           DragEndDetails(
-            velocity: Velocity(pixelsPerSecond: Offset(dx, 0)),
-            primaryVelocity: dx,
+            velocity: Velocity(
+              pixelsPerSecond: _vertical ? Offset(0, speed) : Offset(speed, 0),
+            ),
+            primaryVelocity: speed,
           ),
         );
       },

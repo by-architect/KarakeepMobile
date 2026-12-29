@@ -8,6 +8,9 @@ class SettingsLocalDataSource implements SettingsRepository {
 
   static const _linkOpenModeKey = 'settings.linkOpenMode';
   static const _viewerModeKey = 'settings.viewerMode';
+  static const _mediaLayoutKey = 'settings.mediaLayout';
+  static const _autoArchiveReelsKey = 'settings.autoArchiveReels';
+  static const _orientationKey = 'settings.orientation';
   static const _swipeRightKey = 'settings.swipeRight';
   static const _swipeLeftKey = 'settings.swipeLeft';
   static const _confirmDeleteKey = 'settings.confirmDelete';
@@ -33,6 +36,29 @@ class SettingsLocalDataSource implements SettingsRepository {
   @override
   Future<void> setViewerMode(ViewerMode mode) =>
       _prefs.setString(_viewerModeKey, mode.name);
+
+  @override
+  MediaLayout get mediaLayout =>
+      _read(_mediaLayoutKey, MediaLayout.values, MediaLayout.automatic);
+
+  @override
+  Future<void> setMediaLayout(MediaLayout layout) =>
+      _prefs.setString(_mediaLayoutKey, layout.name);
+
+  @override
+  bool get autoArchiveReels => _prefs.getBool(_autoArchiveReelsKey) ?? false;
+
+  @override
+  Future<void> setAutoArchiveReels(bool value) =>
+      _prefs.setBool(_autoArchiveReelsKey, value);
+
+  @override
+  OrientationMode get orientation =>
+      _read(_orientationKey, OrientationMode.values, OrientationMode.system);
+
+  @override
+  Future<void> setOrientation(OrientationMode mode) =>
+      _prefs.setString(_orientationKey, mode.name);
 
   @override
   SwipeAction get swipeRight =>

@@ -126,6 +126,30 @@ abstract final class PostMedia {
     return const [];
   }
 
+  /// Reddit sometimes gives the player only a playlist. Its DASH manifest
+  /// can also advertise standalone video files. Restrict these to the same
+  /// post and ignore audio tracks, segments and links to other hosts.
+  static Uri? redditVideoFile(String manifest, String id) {
+    final base = Uri.https('v.redd.it', '/$id/');
+    final file = RegExp(r'^/([a-zA-Z0-9]+)/DASH_([0-9]+)\.mp4$');
+    Uri? best;
+    var height = 0;
+    for (final node in html.parse(manifest).querySelectorAll('baseurl')) {
+      final ref = Uri.tryParse(node.text.trim());
+      if (ref == null) continue;
+      final url = base.resolveUri(ref);
+      if (!url.isScheme('https') || url.authority != base.authority) continue;
+      final match = file.firstMatch(url.path);
+      if (match == null || match[1] != id) continue;
+      final size = int.tryParse(match[2]!) ?? 0;
+      if (size > height) {
+        best = url;
+        height = size;
+      }
+    }
+    return best;
+  }
+
   /// Android quotes the JavaScript result a second time. Only accept media
   /// hosted by Reddit, even when the page supplies other links.
   static List<MediaItem> redditPage(Object result) {

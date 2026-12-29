@@ -19,6 +19,12 @@ enum ViewerMode {
   reader,
 }
 
+/// Before a choice is made, single videos open full screen and photos
+/// and galleries open with the toolbar.
+enum MediaLayout { automatic, standard, fullScreen, reels }
+
+enum OrientationMode { system, portrait, landscape }
+
 /// What swiping a bookmark card does.
 enum SwipeAction { none, favourite, archive, addToList, addTag, delete }
 
@@ -29,6 +35,15 @@ abstract interface class SettingsRepository {
 
   ViewerMode get viewerMode;
   Future<void> setViewerMode(ViewerMode mode);
+
+  MediaLayout get mediaLayout;
+  Future<void> setMediaLayout(MediaLayout layout);
+
+  bool get autoArchiveReels;
+  Future<void> setAutoArchiveReels(bool value);
+
+  OrientationMode get orientation;
+  Future<void> setOrientation(OrientationMode mode);
 
   /// Swipe to the right (start → end).
   SwipeAction get swipeRight;

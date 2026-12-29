@@ -702,7 +702,56 @@ void main() {
     expect(find.text('Visible repeat'), findsOneWidget);
   });
 
-  testWidgets('downloads can ask, reuse a chosen folder, or forget it', (tester) async {
+  testWidgets('settings apply saved rotation and keep auto-archive opt-in', (
+    tester,
+  ) async {
+    final rotations = <Object?>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'SystemChrome.setPreferredOrientations') {
+        rotations.add(call.arguments);
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    settings.orientation = OrientationMode.portrait;
+    await pumpSignedIn(tester);
+    expect(rotations.single, ['DeviceOrientation.portraitUp']);
+    await openDrawer(tester);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    final orientation = find.text('Device orientation');
+    await tester.scrollUntilVisible(orientation, 240);
+    await Scrollable.ensureVisible(tester.element(orientation), alignment: .5);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Reels mode'));
+    await tester.pumpAndSettle();
+    expect(settings.mediaLayout, MediaLayout.reels);
+    expect(settings.autoArchiveReels, isFalse);
+    await tester.tap(find.text('Auto-archive seen reels'));
+    await tester.pumpAndSettle();
+    expect(settings.autoArchiveReels, isTrue);
+    expect(rotations, hasLength(1));
+    await tester.tap(find.text('Landscape'));
+    await tester.pumpAndSettle();
+    expect(settings.orientation, OrientationMode.landscape);
+    expect(rotations.last, [
+      'DeviceOrientation.landscapeLeft',
+      'DeviceOrientation.landscapeRight',
+    ]);
+    await tester.tap(find.text('System'));
+    await tester.tap(find.text('Reels mode'));
+    await tester.pumpAndSettle();
+    expect(settings.orientation, OrientationMode.system);
+    expect(rotations.last, isEmpty);
+    expect(settings.mediaLayout, MediaLayout.automatic);
+  });
+
+  testWidgets('downloads can ask, reuse a chosen folder, or forget it', (
+    tester,
+  ) async {
     const channel = MethodChannel('com.byarchitect.linkstow/downloads');
     final messenger = tester.binding.defaultBinaryMessenger;
     Map<String, String>? picked;

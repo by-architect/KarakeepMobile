@@ -10,6 +10,9 @@ class SettingsState {
   const SettingsState({
     required this.linkOpenMode,
     required this.viewerMode,
+    required this.mediaLayout,
+    required this.autoArchiveReels,
+    required this.orientation,
     required this.swipeRight,
     required this.swipeLeft,
     required this.confirmDelete,
@@ -19,6 +22,9 @@ class SettingsState {
 
   final LinkOpenMode linkOpenMode;
   final ViewerMode viewerMode;
+  final MediaLayout mediaLayout;
+  final bool autoArchiveReels;
+  final OrientationMode orientation;
   final SwipeAction swipeRight;
   final SwipeAction swipeLeft;
   final bool confirmDelete;
@@ -28,21 +34,26 @@ class SettingsState {
   SettingsState copyWith({
     LinkOpenMode? linkOpenMode,
     ViewerMode? viewerMode,
+    MediaLayout? mediaLayout,
+    bool? autoArchiveReels,
+    OrientationMode? orientation,
     SwipeAction? swipeRight,
     SwipeAction? swipeLeft,
     bool? confirmDelete,
     DownloadPreferences? downloads,
     bool? clearingCache,
-  }) =>
-      SettingsState(
-        linkOpenMode: linkOpenMode ?? this.linkOpenMode,
-        viewerMode: viewerMode ?? this.viewerMode,
-        swipeRight: swipeRight ?? this.swipeRight,
-        swipeLeft: swipeLeft ?? this.swipeLeft,
-        confirmDelete: confirmDelete ?? this.confirmDelete,
-        downloads: downloads ?? this.downloads,
-        clearingCache: clearingCache ?? this.clearingCache,
-      );
+  }) => SettingsState(
+    linkOpenMode: linkOpenMode ?? this.linkOpenMode,
+    viewerMode: viewerMode ?? this.viewerMode,
+    mediaLayout: mediaLayout ?? this.mediaLayout,
+    autoArchiveReels: autoArchiveReels ?? this.autoArchiveReels,
+    orientation: orientation ?? this.orientation,
+    swipeRight: swipeRight ?? this.swipeRight,
+    swipeLeft: swipeLeft ?? this.swipeLeft,
+    confirmDelete: confirmDelete ?? this.confirmDelete,
+    downloads: downloads ?? this.downloads,
+    clearingCache: clearingCache ?? this.clearingCache,
+  );
 }
 
 /// Device settings. "Show archived" isn't here: it belongs to the home feed
@@ -58,6 +69,9 @@ class SettingsViewModel extends Notifier<SettingsState> {
     return SettingsState(
       linkOpenMode: repo.linkOpenMode,
       viewerMode: repo.viewerMode,
+      mediaLayout: repo.mediaLayout,
+      autoArchiveReels: repo.autoArchiveReels,
+      orientation: repo.orientation,
       swipeRight: repo.swipeRight,
       swipeLeft: repo.swipeLeft,
       confirmDelete: repo.confirmDelete,
@@ -73,6 +87,21 @@ class SettingsViewModel extends Notifier<SettingsState> {
   Future<void> setViewerMode(ViewerMode mode) async {
     state = state.copyWith(viewerMode: mode);
     await _repo.setViewerMode(mode);
+  }
+
+  Future<void> setMediaLayout(MediaLayout layout) async {
+    state = state.copyWith(mediaLayout: layout);
+    await _repo.setMediaLayout(layout);
+  }
+
+  Future<void> setAutoArchiveReels(bool value) async {
+    state = state.copyWith(autoArchiveReels: value);
+    await _repo.setAutoArchiveReels(value);
+  }
+
+  Future<void> setOrientation(OrientationMode mode) async {
+    state = state.copyWith(orientation: mode);
+    await _repo.setOrientation(mode);
   }
 
   Future<void> setSwipeRight(SwipeAction action) async {

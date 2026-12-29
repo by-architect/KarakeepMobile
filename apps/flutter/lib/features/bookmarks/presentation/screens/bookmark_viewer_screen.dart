@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,13 +14,16 @@ import '../../domain/entities/bookmark.dart';
 import '../../domain/media_link.dart';
 import '../bookmark_ui_actions.dart';
 import '../feed_host.dart';
+import '../widgets/bookmark_image.dart';
 import '../widgets/bookmark_media_view.dart';
 import '../widgets/bookmark_page_views.dart';
 import '../widgets/bookmark_sheets.dart';
+import '../widgets/media_controls.dart';
 import '../widgets/media_download_button.dart';
+import '../widgets/viewer_actions.dart';
 
 /// Reads bookmarks one at a time, in the order of the feed they were opened
-/// from. Swipe left/right for next/previous; the toolbar acts on the one
+/// from. Swipe left/right, or down/up in Reels. The toolbar acts on the one
 /// shown. Items the feed drops (e.g. archived while archived are hidden)
 /// disappear here too and the next one slides in — from the server's next
 /// page when the loaded ones run out. Closes when nothing is left.
@@ -48,25 +53,44 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
   // A one-bookmark choice. Viewing the original post must not disable media
   // for the next bookmark.
   _View? _viewOverride;
-  bool? _fullscreen;
+  bool _reels = false;
+  bool _minimized = false;
+  String? _readyId;
+  String? _leavingId;
+  String? _waitingForNextPage;
   AsyncValue<List<MediaItem>>? _pageMedia;
   ({MediaItem item, MediaFile? file})? _selection;
 
   void _resetView([_View? view]) {
     _viewOverride = view;
-    _fullscreen = null;
+    _readyId = null;
+    _minimized = false;
     _pageMedia = null;
     _selection = null;
   }
 
   BookmarkFeedHost get _host => feedHost(ref, widget.source);
 
+  List<Bookmark> _visible(List<Bookmark> items) =>
+      _reels ? items.where(isReelCandidate).toList() : items;
+
   @override
   void initState() {
     super.initState();
-    _index = _host.indexOf(widget.bookmarkId).clamp(0, 1 << 30);
+    final settings = ref.read(settingsViewModelProvider);
+    final items = _host.items;
+    final first = items.where((b) => b.id == widget.bookmarkId).firstOrNull;
+    _reels =
+        settings.mediaLayout == MediaLayout.reels &&
+        first != null &&
+        isReelCandidate(first) &&
+        (settings.viewerMode == ViewerMode.browser ||
+            first.content is AssetContent);
+    _index = _visible(items)
+        .indexWhere((b) => b.id == widget.bookmarkId)
+        .clamp(0, items.length);
     _currentId = widget.bookmarkId;
-    _pages = PageController(initialPage: _index);
+    _pages = PageController(initialPage: _index, keepPage: false);
   }
 
   @override
@@ -76,10 +100,55 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
   }
 
   void _onPageChanged(int index, List<Bookmark> items) {
+    final id = items.elementAtOrNull(index)?.id;
+    if (_currentId == id && _index == index) return;
     setState(() {
       _index = index;
-      _currentId = index < items.length ? items[index].id : null;
+      _currentId = id;
       _resetView();
+    });
+  }
+
+  void _chooseLayout(MediaLayout layout) {
+    setState(() {
+      _reels = layout == MediaLayout.reels;
+      _minimized = false;
+      _leavingId = _waitingForNextPage = null;
+    });
+    ref.read(settingsViewModelProvider.notifier).setMediaLayout(layout);
+  }
+
+  // Only an actual drag of the outer pager counts as seeing a reel.
+  // Gallery changes, retries, Undo and automatic page jumps never archive.
+  bool _onScroll(ScrollNotification event) {
+    if (!_reels || event.depth != 0 || event.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    if (event is ScrollStartNotification && event.dragDetails != null) {
+      _waitingForNextPage = null;
+      _leavingId = ref.read(settingsViewModelProvider).autoArchiveReels
+          ? _readyId
+          : null;
+    } else if (event is ScrollEndNotification && _leavingId != null) {
+      final seenId = _leavingId!;
+      _leavingId = null;
+      if (_currentId == null) {
+        // A swipe to the loading page counts only if it finds another reel.
+        _waitingForNextPage = seenId;
+      } else if (seenId != _currentId) {
+        _archiveSeen(seenId);
+      }
+    }
+    return false;
+  }
+
+  void _archiveSeen(String id) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_reels || _currentId == null || _currentId == id) return;
+      final seen = _host.items.where((b) => b.id == id).firstOrNull;
+      if (seen != null && !seen.archived) {
+        archiveWithUndo(context, ref, _host, seen);
+      }
     });
   }
 
@@ -94,9 +163,16 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
     final target = byId >= 0 ? byId : _index.clamp(0, pageCount - 1);
     _index = target;
     _currentId = target < items.length ? items[target].id : null;
-    _resetView();
+    if (id != _currentId) _resetView();
+    final waiting = _waitingForNextPage;
+    if (waiting != null && _currentId != null) {
+      _waitingForNextPage = null;
+      if (_currentId != waiting) _archiveSeen(waiting);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_pages.hasClients && _pages.page?.round() != target) {
+      if (_index == target &&
+          _pages.hasClients &&
+          _pages.page?.round() != target) {
         _pages.jumpToPage(target);
       }
     });
@@ -104,16 +180,19 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
 
   /// Fetch the server's next page while a few loaded ones are still ahead —
   /// whether we got here by swiping or because archiving moved us along.
-  void _loadMoreIfNear(FeedView feed) {
+  void _loadMoreIfNear(FeedView feed, int visibleCount) {
     if (!feed.hasMore || feed.loadingMore || feed.error != null) return;
-    if (_index < feed.items.length - 3) return;
+    if (_index < visibleCount - 3) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _host.loadMore();
     });
   }
 
   /// Show [b] again once Undo brings it back.
-  void _showAgain(Bookmark b) => _currentId = b.id;
+  void _showAgain(Bookmark b) {
+    if (_currentId != b.id) _resetView();
+    _currentId = b.id;
+  }
 
   Future<void> _share(Bookmark b) async {
     final url = b.url;
@@ -123,7 +202,9 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
       }
       return;
     }
-    await SharePlus.instance.share(ShareParams(text: url, subject: b.displayTitle));
+    await SharePlus.instance.share(
+      ShareParams(text: url, subject: b.displayTitle),
+    );
   }
 
   Future<void> _openExternally(Bookmark b) async {
@@ -135,8 +216,13 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
   @override
   Widget build(BuildContext context) {
     final feed = watchFeed(ref, widget.source);
-    final items = feed.items;
-    final mode = ref.watch(settingsViewModelProvider.select((s) => s.viewerMode));
+    final items = _visible(feed.items);
+    final mode = ref.watch(
+      settingsViewModelProvider.select((s) => s.viewerMode),
+    );
+    final layout = ref.watch(
+      settingsViewModelProvider.select((s) => s.mediaLayout),
+    );
     final pageBuilder = ref.watch(bookmarkPageBuilderProvider);
 
     // One page per bookmark, plus one that waits for the server's next page.
@@ -149,53 +235,81 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
       return const Scaffold();
     }
     _sync(items, pageCount);
-    _loadMoreIfNear(feed);
+    _loadMoreIfNear(feed, items.length);
     final current = _index < items.length ? items[_index] : null;
     final content = current?.content;
     final link = content is LinkContent && hasMediaLink(content)
         ? content
         : null;
-    final view = _viewOverride ?? switch (mode) {
-      ViewerMode.reader => _View.reader,
-      ViewerMode.browser => link == null ? _View.browser : _View.media,
-    };
+    final view = _reels
+        ? _View.media
+        : _viewOverride ??
+              switch (mode) {
+                ViewerMode.reader => _View.reader,
+                ViewerMode.browser =>
+                  link == null ? _View.browser : _View.media,
+              };
     // PageView can build neighbours during a swipe. Only resolve and play
     // media for the active page, and release its player when we move away.
-    final media = link != null && view == _View.media
-        ? _pageMedia ?? ref.watch(bookmarkMediaProvider(link))
-        : null;
+    final media = switch (content) {
+      AssetContent(assetType: AssetKind.image, :final assetId) =>
+        _pageMedia ??= AsyncData([MediaItem.imageAsset(assetId)]),
+      _ when link != null && view == _View.media =>
+        _pageMedia ?? ref.watch(bookmarkMediaProvider(link)),
+      _ => null,
+    };
     final resolved = media?.value;
     final hasMedia = resolved != null && resolved.isNotEmpty;
-    final singleVideo = hasMedia &&
+    final singleVideo =
+        hasMedia &&
         resolved.length == 1 &&
         resolved.single.kind != MediaKind.photo;
-    // A video opens with just the player. Exit restores bookmark actions
-    // without restarting playback. Galleries keep their navigation visible.
-    final fullscreen = hasMedia && (_fullscreen ?? singleVideo);
+    final fullscreen =
+        _reels ||
+        (hasMedia &&
+            !_minimized &&
+            (layout == MediaLayout.fullScreen ||
+                (layout == MediaLayout.automatic && singleVideo)));
     final selection = _selection;
     final itemIndex = selection != null && hasMedia
         ? resolved.indexOf(selection.item)
         : -1;
-    final file = switch (content) {
-      AssetContent(assetType: AssetKind.image, :final assetId) =>
-        MediaFile.asset(assetId, video: false),
-      _ when itemIndex >= 0 => selection?.file,
-      _ => resolved?.firstOrNull?.download,
-    };
-    final download = file == null || current == null || media?.isLoading == true
-        ? null
-        : MediaDownloadButton(
+    final item = itemIndex >= 0 ? selection?.item : resolved?.firstOrNull;
+    final gallery = hasMedia && resolved.length > 1;
+    final file = media == null
+        ? documentDownload(content)
+        : itemIndex >= 0
+        ? selection?.file
+        : item?.download;
+    final download = current != null && (media != null || file != null)
+        ? MediaDownloadButton(
+            bookmark: current,
+            item: item,
+            inGallery: gallery,
             file: file,
-            title: hasMedia && resolved.length > 1
+            title: gallery
                 ? '${current.displayTitle} - ${itemIndex < 0 ? 1 : itemIndex + 1}'
                 : current.displayTitle,
             fullscreen: fullscreen,
-          );
+          )
+        : null;
+    final controls = MediaControls(
+      layout: _reels
+          ? MediaLayout.reels
+          : fullscreen
+          ? MediaLayout.fullScreen
+          : MediaLayout.standard,
+      onLayout: _chooseLayout,
+    );
 
     void selectView(_View selection) {
       // Re-selecting Media keeps the same gallery and its current item.
       if (selection == _View.media && hasMedia) return;
-      setState(() => _resetView(link == null ? null : selection));
+      setState(() {
+        _resetView(link == null ? null : selection);
+        _reels = layout == MediaLayout.reels && selection == _View.media;
+        _leavingId = _waitingForNextPage = null;
+      });
       if (selection == _View.media) {
         // An empty result showed the original page. Selecting Media again
         // should request a fresh copy of the post.
@@ -218,16 +332,35 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
       }
       final bookmark = items[i];
       if (i != _index) {
+        if (_reels) {
+          final preview = bookmark.previewImage;
+          return Center(
+            child: preview == null
+                ? const Icon(
+                    Icons.play_circle_outline_rounded,
+                    size: 48,
+                    color: AppColors.muted,
+                  )
+                : BookmarkImage(image: preview, fit: BoxFit.contain),
+          );
+        }
         if (bookmark.content case final LinkContent neighbour
             when hasMediaLink(neighbour)) {
           return const SizedBox.expand();
         }
         return pageBuilder(bookmark, mode);
       }
-      if (media != null && resolved?.isEmpty != true) {
+      final redditFallback =
+          resolved?.isEmpty == true && link != null && isRedditPost(link.url);
+      if (media != null &&
+          (resolved?.isEmpty != true || (_reels && !redditFallback))) {
         return BookmarkMediaView(
           media: media,
           singlePhotoPages: fullscreen ? null : _pages,
+          reelPages: _reels ? _pages : null,
+          onReady: () {
+            if (mounted && _currentId == bookmark.id) _readyId = bookmark.id;
+          },
           onSelection: (item, file) {
             if (mounted && _currentId == bookmark.id) {
               setState(() => _selection = (item: item, file: file));
@@ -237,16 +370,17 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
             setState(() {
               _pageMedia = null;
               _selection = null;
+              _readyId = null;
             });
-            ref.invalidate(bookmarkMediaProvider(link!));
+            if (link != null) ref.invalidate(bookmarkMediaProvider(link));
           },
-          onOriginal: () => selectView(_View.browser),
+          onOriginal: link == null ? null : () => selectView(_View.browser),
         );
       }
-      return pageBuilder(
+      final original = pageBuilder(
         bookmark,
         view == _View.reader ? ViewerMode.reader : ViewerMode.browser,
-        onRedditMedia: resolved?.isEmpty == true && isRedditPost(link!.url)
+        onRedditMedia: redditFallback
             ? (items) {
                 if (mounted && _currentId == bookmark.id) {
                   setState(() => _pageMedia = AsyncData(items));
@@ -254,12 +388,35 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
               }
             : null,
       );
+      // The Reddit fallback inspects the original post. Keep its WebView
+      // from swallowing the vertical swipe before the player appears.
+      return _reels ? IgnorePointer(child: original) : original;
     }
 
-    return PopScope(
+    final bottomInset =
+        (gallery ? 48.0 : 0.0) +
+        (item != null && item.kind != MediaKind.photo ? 48.0 : 0.0);
+    final actions = current == null
+        ? null
+        : _toolbar(
+            current,
+            '${_index + 1} / ${items.length}${feed.hasMore ? '+' : ''}',
+            onOriginal: link == null ? null : () => selectView(_View.browser),
+            bottomInset: bottomInset,
+          );
+
+    final viewer = PopScope(
       canPop: !fullscreen,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && fullscreen) setState(() => _fullscreen = false);
+        // Back temporarily reveals the toolbar. Explicit layout choices
+        // are remembered for the next bookmark.
+        if (!didPop && fullscreen) {
+          setState(() {
+            _minimized = true;
+            _reels = false;
+            _leavingId = _waitingForNextPage = null;
+          });
+        }
       },
       child: Scaffold(
         appBar: fullscreen
@@ -282,63 +439,92 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
                         offerMedia: link != null,
                         onMode: selectView,
                       ),
-                actions: [
-                  ?download,
-                  if (hasMedia)
-                    IconButton(
-                      tooltip: 'Full screen',
-                      icon: const Icon(Icons.fullscreen_rounded),
-                      onPressed: () => setState(() => _fullscreen = true),
-                    ),
-                ],
+                actions: [?download, if (hasMedia) controls],
               ),
         body: SafeArea(
           child: Stack(
             fit: StackFit.expand,
             children: [
-              PageView.builder(
-                controller: _pages,
-                // A gallery owns its swipes. A single photo forwards
-                // unzoomed drags to this controller outside full screen.
-                physics: fullscreen || (hasMedia && !singleVideo)
-                    ? const NeverScrollableScrollPhysics()
-                    : null,
-                itemCount: pageCount,
-                onPageChanged: (i) => _onPageChanged(i, items),
-                itemBuilder: (context, i) => KeyedSubtree(
-                  key: ValueKey(i < items.length ? items[i].id : null),
-                  child: page(i),
+              NotificationListener<ScrollNotification>(
+                onNotification: _onScroll,
+                child: PageView.builder(
+                  controller: _pages,
+                  scrollDirection: _reels ? Axis.vertical : Axis.horizontal,
+                  reverse: _reels,
+                  // An unzoomed photo forwards drags to the right pager.
+                  physics:
+                      (_reels
+                          ? item?.kind == MediaKind.photo
+                          : fullscreen || (hasMedia && !singleVideo))
+                      ? const NeverScrollableScrollPhysics()
+                      : null,
+                  itemCount: pageCount,
+                  onPageChanged: (i) => _onPageChanged(i, items),
+                  findChildIndexCallback: (key) {
+                    if (key is! ValueKey<String?> || key.value == null) {
+                      return null;
+                    }
+                    final i = items.indexWhere((b) => b.id == key.value);
+                    return i < 0 ? null : i;
+                  },
+                  itemBuilder: (context, i) => KeyedSubtree(
+                    key: ValueKey(i < items.length ? items[i].id : null),
+                    child: page(i),
+                  ),
                 ),
               ),
+              if (_reels) ?actions,
               if (fullscreen)
                 Positioned(
                   top: 4,
                   right: 4,
-                  child: Row(
-                    children: [
-                      ?download,
-                      IconButton.filledTonal(
-                        tooltip: 'Exit full screen',
-                        icon: const Icon(Icons.fullscreen_exit_rounded),
-                        onPressed: () => setState(() => _fullscreen = false),
-                      ),
-                    ],
+                  child: Material(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(26),
+                    child: Row(children: [?download, controls]),
                   ),
                 ),
             ],
           ),
         ),
-        bottomNavigationBar: current == null || fullscreen
-            ? null
-            : _toolbar(current, feed),
+        bottomNavigationBar: fullscreen ? null : actions,
       ),
+    );
+    // Keep feedback and Undo away from the active player's controls,
+    // the gallery arrows and the Reels side buttons even after a swipe.
+    final snackBar = SnackBarTheme.of(context);
+    final size = MediaQuery.sizeOf(context);
+    // Limit notices to 320 logical pixels so they stay to the side of
+    // portrait video on a landscape phone.
+    final rightInset = _reels ? math.max(72.0, size.width - 332) : 12.0;
+    final captionHeight = size.height < 350 ? 56.0 : 92.0;
+    return SnackBarTheme(
+      data: media == null
+          ? snackBar
+          : snackBar.copyWith(
+              insetPadding: EdgeInsets.fromLTRB(
+                12,
+                0,
+                rightInset,
+                bottomInset + (_reels ? captionHeight : 8),
+              ),
+            ),
+      child: viewer,
     );
   }
 
-  Widget _toolbar(Bookmark current, FeedView feed) {
-    return _Toolbar(
+  Widget _toolbar(
+    Bookmark current,
+    String position, {
+    required VoidCallback? onOriginal,
+    required double bottomInset,
+  }) {
+    return ViewerActions(
       bookmark: current,
-      position: '${_index + 1} / ${feed.items.length}${feed.hasMore ? '+' : ''}',
+      position: position,
+      reels: _reels,
+      bottomInset: bottomInset,
+      onOriginal: onOriginal,
       onLists: () => showListsSheet(context, host: _host, bookmark: current),
       onFavourite: () => favouriteWithUndo(context, ref, _host, current),
       onShare: () => _share(current),
@@ -362,9 +548,9 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
           ? null
           : () {
               Clipboard.setData(ClipboardData(text: current.url!));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Link copied')),
-              );
+              ScaffoldMessenger.of(context)
+                ..removeCurrentSnackBar()
+                ..showSnackBar(const SnackBar(content: Text('Link copied')));
             },
     );
   }
@@ -480,120 +666,6 @@ class _TitleMenu extends StatelessWidget {
           const SizedBox(width: 12),
         ],
       ),
-    );
-  }
-}
-
-class _Toolbar extends StatelessWidget {
-  const _Toolbar({
-    required this.bookmark,
-    required this.position,
-    required this.onLists,
-    required this.onFavourite,
-    required this.onShare,
-    required this.onBrowser,
-    required this.onArchive,
-    required this.onDelete,
-    required this.onTags,
-    required this.onCopy,
-  });
-
-  final Bookmark bookmark;
-  final String position;
-  final VoidCallback onLists;
-  final VoidCallback onFavourite;
-  final VoidCallback onShare;
-  final VoidCallback? onBrowser;
-  final VoidCallback onArchive;
-  final VoidCallback onDelete;
-  final VoidCallback onTags;
-  final VoidCallback? onCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.background,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Divider(),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  _button(Icons.playlist_add_rounded, 'Lists', onLists),
-                  _button(
-                    bookmark.favourited
-                        ? Icons.star_rounded
-                        : Icons.star_outline_rounded,
-                    bookmark.favourited ? 'Unfavorite' : 'Favorite',
-                    onFavourite,
-                    color: bookmark.favourited ? AppColors.favourite : null,
-                  ),
-                  _button(Icons.ios_share_rounded, 'Share', onShare),
-                  _button(Icons.public_rounded, 'Open in browser', onBrowser),
-                  _button(
-                    bookmark.archived
-                        ? Icons.unarchive_outlined
-                        : Icons.archive_outlined,
-                    bookmark.archived ? 'Unarchive' : 'Archive',
-                    onArchive,
-                    color: bookmark.archived ? AppColors.primary : null,
-                  ),
-                  _button(Icons.delete_outline_rounded, 'Delete', onDelete),
-                  PopupMenuButton<VoidCallback>(
-                    tooltip: 'More',
-                    color: AppColors.popover,
-                    icon: const Icon(Icons.more_horiz_rounded),
-                    onSelected: (action) => action(),
-                    itemBuilder: (_) => [
-                      PopupMenuItem(
-                        value: onTags,
-                        child: const ListTile(
-                          leading: Icon(Icons.tag_rounded),
-                          title: Text('Tags'),
-                        ),
-                      ),
-                      if (onCopy != null)
-                        PopupMenuItem(
-                          value: onCopy,
-                          child: const ListTile(
-                            leading: Icon(Icons.link_rounded),
-                            title: Text('Copy link'),
-                          ),
-                        ),
-                      PopupMenuItem(
-                        enabled: false,
-                        value: () {},
-                        child: Text(
-                          position,
-                          style: const TextStyle(color: AppColors.muted),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _button(
-    IconData icon,
-    String tooltip,
-    VoidCallback? onPressed, {
-    Color? color,
-  }) {
-    return IconButton(
-      tooltip: tooltip,
-      onPressed: onPressed,
-      icon: Icon(icon, color: color),
     );
   }
 }

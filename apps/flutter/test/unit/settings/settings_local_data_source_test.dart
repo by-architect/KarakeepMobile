@@ -8,35 +8,46 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 void main() {
   Future<SettingsLocalDataSource> launch() async => SettingsLocalDataSource(
-        await SharedPreferencesWithCache.create(
-          cacheOptions: const SharedPreferencesWithCacheOptions(),
-        ),
-      );
+    await SharedPreferencesWithCache.create(
+      cacheOptions: const SharedPreferencesWithCacheOptions(),
+    ),
+  );
 
   setUp(() {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
   });
 
-  test('defaults: in-app viewer, browser view, archive → / favorite ←',
-      () async {
-    final s = await launch();
-    expect(s.linkOpenMode, LinkOpenMode.inAppBrowser);
-    expect(s.viewerMode, ViewerMode.browser);
-    expect(s.swipeRight, SwipeAction.archive);
-    expect(s.swipeLeft, SwipeAction.favourite);
-  });
+  test(
+    'defaults: in-app viewer, browser view, archive → / favorite ←',
+    () async {
+      final s = await launch();
+      expect(s.linkOpenMode, LinkOpenMode.inAppBrowser);
+      expect(s.viewerMode, ViewerMode.browser);
+      expect(s.mediaLayout, MediaLayout.automatic);
+      expect(s.autoArchiveReels, isFalse);
+      expect(s.orientation, OrientationMode.system);
+      expect(s.swipeRight, SwipeAction.archive);
+      expect(s.swipeLeft, SwipeAction.favourite);
+    },
+  );
 
   test('choices survive a relaunch', () async {
     final first = await launch();
     await first.setLinkOpenMode(LinkOpenMode.externalBrowser);
     await first.setViewerMode(ViewerMode.reader);
+    await first.setMediaLayout(MediaLayout.reels);
+    await first.setAutoArchiveReels(true);
+    await first.setOrientation(OrientationMode.landscape);
     await first.setSwipeRight(SwipeAction.delete);
     await first.setSwipeLeft(SwipeAction.none);
 
     final second = await launch();
     expect(second.linkOpenMode, LinkOpenMode.externalBrowser);
     expect(second.viewerMode, ViewerMode.reader);
+    expect(second.mediaLayout, MediaLayout.reels);
+    expect(second.autoArchiveReels, isTrue);
+    expect(second.orientation, OrientationMode.landscape);
     expect(second.swipeRight, SwipeAction.delete);
     expect(second.swipeLeft, SwipeAction.none);
   });

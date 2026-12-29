@@ -20,12 +20,23 @@ abstract final class BookmarkJson {
                 BookmarkTag(id: t['id']! as String, name: t['name']! as String),
             ]
           : const [],
-      content: _content(json['content']),
+      content: _content(json['content'], json['assets']),
     );
   }
 
-  static BookmarkContent _content(Object? json) {
+  static BookmarkContent _content(Object? json, Object? assets) {
     if (json is! Map<String, Object?>) return const UnknownContent();
+    String? asset(String type) {
+      if (assets is! List) return null;
+      for (final item in assets) {
+        if (item case {'assetType': final String kind, 'id': final String id}
+            when kind == type && id.isNotEmpty) {
+          return id;
+        }
+      }
+      return null;
+    }
+
     switch (json['type']) {
       case 'link':
         return LinkContent(
@@ -34,7 +45,8 @@ abstract final class BookmarkJson {
           description: json['description'] as String?,
           imageUrl: json['imageUrl'] as String?,
           imageAssetId: json['imageAssetId'] as String?,
-          videoAssetId: json['videoAssetId'] as String?,
+          videoAssetId: json['videoAssetId'] as String? ?? asset('video'),
+          pdfAssetId: json['pdfAssetId'] as String? ?? asset('pdf'),
           screenshotAssetId: json['screenshotAssetId'] as String?,
           favicon: json['favicon'] as String?,
           publisher: json['publisher'] as String?,

@@ -32,6 +32,91 @@ class MediaRepositoryImpl implements MediaRepository {
   void close() => _public.close(force: true);
 
   @override
+  Future<MediaFile?> findDownload(
+    Bookmark bookmark, {
+    MediaItem? item,
+    required bool inGallery,
+  }) async {
+    final direct = item?.download;
+    if (direct != null) return direct;
+    // A background job can finish saving the video while the feed is open.
+    // Never substitute a whole-post attachment for one item in a carousel.
+    if (!inGallery) {
+      try {
+        final fresh = await _bookmarks.getBookmark(bookmark.id);
+        if (fresh.content case LinkContent(:final videoAssetId?)
+            when videoAssetId.isNotEmpty) {
+          return MediaFile.asset(videoAssetId, video: true);
+        }
+      } on Failure {
+        // Public media can still be available while the server is offline.
+      }
+    }
+    final source = item?.url ?? webUri(bookmark.url);
+    if (source == null) return null;
+    // The Facebook player can still work when the first metadata request
+    // failed. Retry its public endpoint when the user asks for the file.
+    if (item?.kind == MediaKind.player &&
+        source.isScheme('https') &&
+        source.authority == 'www.facebook.com' &&
+        source.path == '/plugins/video.php') {
+      final files = await _resolve((
+        source: MediaSource.facebookVideo,
+        url: source,
+      ), redirects: 2);
+      return files.firstOrNull?.download;
+    }
+    final target = mediaLink(source.toString());
+    if (target == null) return null;
+    final stream = target.url;
+    if (stream.isScheme('https') && stream.authority == 'v.redd.it') {
+      final id = RegExp(
+        r'^/([a-zA-Z0-9]+)/(?:HLSPlaylist\.m3u8|DASHPlaylist\.mpd)$',
+      ).firstMatch(stream.path)?[1];
+      if (id != null) {
+        try {
+          final manifest = Uri.https(stream.host, '/$id/DASHPlaylist.mpd');
+          final response = await _public.getUri<ResponseBody>(manifest);
+          final body = await _readMetadata(response.data!);
+          if (response.statusCode != 200 || body == null) return null;
+          final file = PostMedia.redditVideoFile(body, id);
+          return file == null ? null : MediaFile.videoFile(file);
+        } on DioException {
+          return null;
+        }
+      }
+    }
+    if (target.source == MediaSource.reel) {
+      final url = target.url;
+      final id = url.pathSegments[1];
+      final post = url.host == 'www.instagram.com'
+          ? 'https://www.instagram.com/p/$id/'
+          : 'https://www.facebook.com/watch/?v=$id';
+      final files = await _resolve(mediaLink(post)!, redirects: 2);
+      // Ignore thumbnails, page URLs and other items in a multi-item post.
+      if (files.length == 1 && files.single.kind == MediaKind.video) {
+        return files.single.download;
+      }
+      return null;
+    }
+    if (item == null && !inGallery) {
+      final files = await _resolve(target, redirects: 2);
+      return files.firstOrNull?.download;
+    }
+    return null;
+  }
+
+  // Bound metadata reads, including unexpected responses to short links.
+  Future<String?> _readMetadata(ResponseBody body) async {
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in body.stream) {
+      if (bytes.length + chunk.length > 2 * 1024 * 1024) return null;
+      bytes.add(chunk);
+    }
+    return utf8.decode(bytes.takeBytes(), allowMalformed: true);
+  }
+
+  @override
   Future<List<MediaItem>> resolve(LinkContent link) async {
     final asset = link.videoAssetId;
     if (asset != null && asset.isNotEmpty) {
@@ -80,13 +165,8 @@ class MediaRepositoryImpl implements MediaRepository {
         return await _resolve(next, redirects: redirects - 1);
       }
 
-      // Bound metadata reads, including unexpected responses to short links.
-      final bytes = BytesBuilder(copy: false);
-      await for (final chunk in body.stream) {
-        if (bytes.length + chunk.length > 2 * 1024 * 1024) return const [];
-        bytes.add(chunk);
-      }
-      final page = utf8.decode(bytes.takeBytes(), allowMalformed: true);
+      final page = await _readMetadata(body);
+      if (page == null) return const [];
       switch (source) {
         case MediaSource.reddit:
           return PostMedia.reddit(page);

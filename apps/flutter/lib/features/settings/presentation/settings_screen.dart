@@ -165,6 +165,52 @@ class SettingsScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 24),
           GroupedSection(
+            label: 'Media and rotation',
+            children: [
+              SwitchListTile(
+                title: const Text('Reels mode'),
+                subtitle: const Text(
+                  'Swipe down for the next photo or video. Swipe up to go back.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.mutedForeground,
+                  ),
+                ),
+                value: state.mediaLayout == MediaLayout.reels,
+                activeThumbColor: AppColors.foreground,
+                activeTrackColor: AppColors.primary,
+                onChanged: (enabled) => vm.setMediaLayout(
+                  enabled ? MediaLayout.reels : MediaLayout.automatic,
+                ),
+              ),
+              SwitchListTile(
+                title: const Text('Auto-archive seen reels'),
+                subtitle: const Text(
+                  'In Reels, archive a bookmark on your server when you swipe past its media.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.mutedForeground,
+                  ),
+                ),
+                value: state.autoArchiveReels,
+                activeThumbColor: AppColors.foreground,
+                activeTrackColor: AppColors.primary,
+                onChanged: vm.setAutoArchiveReels,
+              ),
+              _Segmented<OrientationMode>(
+                label: 'Device orientation',
+                value: state.orientation,
+                options: const {
+                  OrientationMode.system: 'System',
+                  OrientationMode.portrait: 'Portrait',
+                  OrientationMode.landscape: 'Landscape',
+                },
+                onChanged: vm.setOrientation,
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+          GroupedSection(
             label: 'Swipe actions',
             footer: const Text(
               'Swipe a bookmark card sideways on the home and search '

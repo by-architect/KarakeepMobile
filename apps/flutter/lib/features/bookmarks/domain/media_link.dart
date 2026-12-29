@@ -4,12 +4,25 @@ enum MediaKind { photo, video, player, webVideo }
 
 /// A standalone file, obtained directly or with a fresh signed asset link.
 class MediaFile {
-  const MediaFile.network(Uri this.url, {required this.video}) : assetId = null;
-  const MediaFile.asset(String this.assetId, {required this.video}) : url = null;
+  const MediaFile.network(Uri this.url, {required this.video})
+    : assetId = null,
+      pdf = false;
+  const MediaFile.asset(String this.assetId, {required this.video})
+    : url = null,
+      pdf = false;
+  const MediaFile.pdfAsset(String this.assetId)
+    : url = null,
+      video = false,
+      pdf = true;
+  const MediaFile.pdfLink(Uri this.url)
+    : assetId = null,
+      video = false,
+      pdf = true;
 
   final Uri? url;
   final String? assetId;
   final bool video;
+  final bool pdf;
 
   static MediaFile? videoFile(Uri url) {
     if (_playlist.hasMatch(url.path)) return null;
@@ -21,6 +34,12 @@ class MediaFile {
 class MediaItem {
   const MediaItem(this.kind, this.url, {this.assetId, this.fileUrl});
 
+  MediaItem.imageAsset(String id)
+    : kind = MediaKind.photo,
+      assetId = id,
+      fileUrl = null,
+      url = Uri(scheme: 'asset', path: id);
+
   final MediaKind kind;
   final Uri url;
   final String? assetId;
@@ -31,7 +50,7 @@ class MediaItem {
       return MediaFile.asset(id, video: kind == MediaKind.video);
     }
     if (kind == MediaKind.photo) return MediaFile.network(url, video: false);
-    if (kind != MediaKind.video) return null;
+    if (kind != MediaKind.video && fileUrl == null) return null;
     return MediaFile.videoFile(fileUrl ?? url);
   }
 }
@@ -54,6 +73,27 @@ typedef MediaLink = ({MediaSource source, Uri url});
 
 bool hasMediaLink(LinkContent link) =>
     (link.videoAssetId?.isNotEmpty ?? false) || mediaLink(link.url) != null;
+
+bool isReelCandidate(Bookmark bookmark) => switch (bookmark.content) {
+  LinkContent link => hasMediaLink(link),
+  AssetContent(assetType: AssetKind.image) => true,
+  _ => false,
+};
+
+MediaFile? documentDownload(BookmarkContent? content) {
+  if (content case AssetContent(assetType: AssetKind.pdf, :final assetId)) {
+    return MediaFile.pdfAsset(assetId);
+  }
+  if (content is LinkContent) {
+    final asset = content.pdfAssetId;
+    if (asset != null && asset.isNotEmpty) return MediaFile.pdfAsset(asset);
+    final uri = webUri(content.url);
+    if (uri != null && uri.path.toLowerCase().endsWith('.pdf')) {
+      return MediaFile.pdfLink(uri);
+    }
+  }
+  return null;
+}
 
 bool isRedditPost(String url) {
   final target = mediaLink(url);
@@ -209,7 +249,7 @@ MediaLink? _classify(Uri uri) {
 final _numericId = RegExp(r'^\d+$');
 final _postId = RegExp(r'^[a-zA-Z0-9]+$');
 final _videoFile = RegExp(r'\.(mp4|m4v|mov|webm|m3u8|mpd)$');
-final _imageFile = RegExp(r'\.(jpe?g|png|webp|gif|avif|bmp)$');
+final _imageFile = RegExp(r'\.(jpe?g|png|webp|gif|avif|heic|heif|bmp)$');
 
 Uri? webUri(Object? value) {
   if (value is! String) return null;

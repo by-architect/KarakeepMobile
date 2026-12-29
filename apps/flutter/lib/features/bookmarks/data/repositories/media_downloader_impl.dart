@@ -63,7 +63,11 @@ class MediaDownloaderImpl implements MediaDownloader {
           await part.length() != expected) {
         throw const NetworkFailure('Download incomplete. Try again.');
       }
-      final (type, extension) = await _fileType(part, video: file.video);
+      final (type, extension) = await _fileType(
+        part,
+        video: file.video,
+        pdf: file.pdf,
+      );
       final name = _fileName(title, file, extension);
       final ready = await part.rename('${temp.path}/$name');
       if (token.isCancelled) return null;
@@ -100,6 +104,7 @@ class MediaDownloaderImpl implements MediaDownloader {
   static Future<(String, String)> _fileType(
     File file, {
     required bool video,
+    required bool pdf,
   }) async {
     final input = await file.open();
     final String head;
@@ -110,6 +115,10 @@ class MediaDownloaderImpl implements MediaDownloader {
     }
     if (head.length < 12) {
       throw const UnknownFailure('The downloaded file is incomplete.');
+    }
+    if (pdf) {
+      if (head.startsWith('%PDF-')) return ('application/pdf', 'pdf');
+      throw const UnknownFailure('This site didn’t provide a PDF file.');
     }
     if (head.startsWith('ftyp', 4)) {
       if (head.startsWith('avif', 8) || head.startsWith('avis', 8)) {
@@ -153,14 +162,20 @@ class MediaDownloaderImpl implements MediaDownloader {
     stem = stem
         .replaceFirst(
           RegExp(
-            r'\.(jpe?g|gif|png|webp|avif|heic|heif|bmp|mov|mp4|webm|m4v)$',
+            r'\.(jpe?g|gif|png|webp|avif|heic|heif|bmp|mov|mp4|webm|m4v|m3u8|mpd|pdf)$',
             caseSensitive: false,
           ),
           '',
         )
         .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f\u202a-\u202e]'), '_')
         .replaceAll(RegExp(r'^[. ]+|[. ]+$'), '');
-    if (stem.isEmpty) stem = file.video ? 'Video' : 'Photo';
+    if (stem.isEmpty) {
+      stem = file.pdf
+          ? 'Document'
+          : file.video
+          ? 'Video'
+          : 'Photo';
+    }
     return '${String.fromCharCodes(stem.runes.take(50))}.$extension';
   }
 }

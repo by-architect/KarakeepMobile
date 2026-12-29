@@ -14,10 +14,12 @@ class BookmarkImage extends ConsumerWidget {
     required this.image,
     this.fit = BoxFit.cover,
     this.fallback,
+    this.onReady,
   });
 
   final ImageRef image;
   final BoxFit fit;
+  final VoidCallback? onReady;
 
   /// Shown when the image fails. Defaults to a plain placeholder.
   final Widget? fallback;
@@ -36,6 +38,14 @@ class BookmarkImage extends ConsumerWidget {
       imageUrl: url,
       httpHeaders: headers,
       fit: fit,
+      imageBuilder: onReady == null
+          ? null
+          : (_, provider) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (context.mounted) onReady?.call();
+              });
+              return Image(image: provider, fit: fit);
+            },
       fadeInDuration: const Duration(milliseconds: 150),
       placeholder: (_, _) => const ColoredBox(color: AppColors.popover),
       errorWidget: (_, _, _) => placeholder,

@@ -128,6 +128,38 @@ void main() {
     expect(request.headers, isNot(contains('Authorization')));
   });
 
+  test('phone photos retain the file type and cannot be saved as video', () async {
+    for (final (brand, extension) in [('heic', 'heic'), ('mif1', 'heif')]) {
+      server.bytes = '\x00\x00\x00\x18ftyp$brand\x00\x00\x00\x01'.codeUnits;
+      final photo = MediaFile.network(
+        Uri.parse('https://example.org/camera.$extension'),
+        video: false,
+      );
+      expect(await download(photo), 'camera.$extension');
+      expect(saves.last.arguments['mimeType'], 'image/$extension');
+      await expectLater(download(video), throwsA(isA<Failure>()));
+    }
+    expect(saves, hasLength(2));
+  });
+
+  test('linked and uploaded PDFs are validated before saving', () async {
+    final url = Uri.parse('https://example.org/paper.pdf?link=temporary');
+    server.bytes = '%PDF-1.7\nexample\n%%EOF'.codeUnits;
+    expect(await download(MediaFile.pdfLink(url)), 'paper.pdf');
+    expect(server.requests.single.uri, url);
+    expect(saves.single.arguments['mimeType'], 'application/pdf');
+    expect(await download(const MediaFile.pdfAsset('print')), 'Document.pdf');
+    expect(server.requests.last.uri.path, '/api/public/assets/print');
+    for (final invalid in [movie, image, '<html>Sign in</html>'.codeUnits]) {
+      server.bytes = invalid;
+      await expectLater(
+        download(MediaFile.pdfLink(url)),
+        throwsA(isA<Failure>()),
+      );
+    }
+    expect(saves, hasLength(2));
+  });
+
   test('a lost folder grant opens Save As for the same file, which can be cancelled', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       saves.add(call);

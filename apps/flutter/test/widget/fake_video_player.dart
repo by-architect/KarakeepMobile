@@ -8,11 +8,16 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 class FakeVideoPlayer extends VideoPlayerPlatform {
   bool fail = false;
   bool playing = false;
+  bool looping = false;
   int disposed = 0;
   double volume = 1;
   Duration position = Duration.zero;
   final sources = <DataSource>[];
   final _events = <int, StreamController<VideoEvent>>{};
+
+  void finish() => _events.values.single.add(
+    VideoEvent(eventType: VideoEventType.completed),
+  );
 
   @override
   Future<void> init() async {}
@@ -54,7 +59,8 @@ class FakeVideoPlayer extends VideoPlayerPlatform {
   Future<void> pause(int playerId) async => playing = false;
 
   @override
-  Future<void> setLooping(int playerId, bool looping) async {}
+  Future<void> setLooping(int playerId, bool looping) async =>
+      this.looping = looping;
 
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}

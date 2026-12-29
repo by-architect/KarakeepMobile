@@ -9,6 +9,12 @@ class InMemorySettings implements SettingsRepository {
   @override
   ViewerMode viewerMode = ViewerMode.browser;
   @override
+  MediaLayout mediaLayout = MediaLayout.automatic;
+  @override
+  bool autoArchiveReels = false;
+  @override
+  OrientationMode orientation = OrientationMode.system;
+  @override
   SwipeAction swipeRight = SwipeAction.archive;
   @override
   SwipeAction swipeLeft = SwipeAction.favourite;
@@ -21,6 +27,13 @@ class InMemorySettings implements SettingsRepository {
   Future<void> setLinkOpenMode(LinkOpenMode mode) async => linkOpenMode = mode;
   @override
   Future<void> setViewerMode(ViewerMode mode) async => viewerMode = mode;
+  @override
+  Future<void> setMediaLayout(MediaLayout layout) async => mediaLayout = layout;
+  @override
+  Future<void> setAutoArchiveReels(bool value) async =>
+      autoArchiveReels = value;
+  @override
+  Future<void> setOrientation(OrientationMode mode) async => orientation = mode;
   @override
   Future<void> setSwipeRight(SwipeAction action) async => swipeRight = action;
   @override
