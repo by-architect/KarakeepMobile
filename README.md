@@ -235,6 +235,12 @@ for a saved copy in Karakeep or a public file and tells you when the site
 only allows playback. Reddit's separate video file may lack the audio track
 you hear when streaming.
 
+For YouTube videos and Shorts, Linkstow checks Karakeep for a saved video
+first. If needed, it asks YouTube for a public video with sound. When YouTube
+provides separate compatible video and audio tracks, Linkstow combines them
+into one MP4 on your phone. Some videos can play in the viewer even when
+YouTube declines the download.
+
 ## Building from source
 
 Linkstow is Flutter (Dart) with Riverpod. It builds with **stable Flutter

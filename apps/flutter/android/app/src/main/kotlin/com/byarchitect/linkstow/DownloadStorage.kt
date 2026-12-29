@@ -56,6 +56,19 @@ class DownloadStorage(private val activity: Activity, messenger: BinaryMessenger
                 }
                 result.success(null)
             }
+            "combineTracks" -> {
+                val video = call.argument<String>("video")!!
+                val audio = call.argument<String>("audio")!!
+                val output = call.argument<String>("output")!!
+                thread {
+                    try {
+                        combineTracks(video, audio, output)
+                        result.success(null)
+                    } catch (_: Exception) {
+                        result.error("combine_failed", "Cannot combine video and sound", null)
+                    }
+                }
+            }
             "save" -> {
                 val source = File(call.argument<String>("path")!!)
                 val mimeType = call.argument<String>("mimeType")!!

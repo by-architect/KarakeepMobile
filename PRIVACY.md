@@ -20,7 +20,7 @@ Custom request headers. If you add headers for a proxy in front of your server (
 Your bookmarks, lists, and tags. The app requests this content from your Karakeep server so it can display it and let you manage it. It is not sent to us.
 RSS subscriptions. Linkstow sends the feed name, address and import settings to your Karakeep server. That server requests the feed from its publisher and saves new posts as bookmarks.
 App settings. Preferences such as swipe actions, the "Show archived" filter, and the last opened list are stored locally on your device.
-Downloads. When you tap Download, Linkstow gets the file from your Karakeep server or the media provider and saves it in the location you choose. If you set a download folder, Linkstow keeps access to it on this device until you change or forget it. If you choose a cloud folder, its provider may sync the file.
+Downloads. When you tap Download, Linkstow gets the file from your Karakeep server or the media provider and saves it in the location you choose. For YouTube videos without a saved copy in Karakeep, Linkstow sends the video ID to YouTube and may combine video and sound on your device. If you set a download folder, Linkstow keeps access to it on this device until you change or forget it. If you choose a cloud folder, its provider may sync the file.
 Data sent to your Karakeep server
 
 Everything you do in the app (reading, searching, favoriting, archiving, deleting, tagging, and creating lists) is sent to the Karakeep server you configured. That server is operated by you or by the provider you chose (for example Karakeep Cloud). Its handling of your data is governed by its operator's own privacy policy, not this one.

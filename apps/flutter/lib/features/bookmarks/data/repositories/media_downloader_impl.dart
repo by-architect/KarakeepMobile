@@ -7,13 +7,19 @@ import '../../../../core/error/failure.dart';
 import '../../domain/media_link.dart';
 import '../../domain/repositories/bookmarks_repository.dart';
 import '../../domain/repositories/media_repository.dart';
+import 'youtube_download.dart';
 
 class MediaDownloaderImpl implements MediaDownloader {
-  MediaDownloaderImpl(this._bookmarks, {HttpClientAdapter? adapter}) {
+  MediaDownloaderImpl(
+    this._bookmarks, {
+    HttpClientAdapter? adapter,
+    this.openYouTube = YouTubeDownload.open,
+  }) {
     if (adapter != null) _public.httpClientAdapter = adapter;
   }
 
   final BookmarksRepository _bookmarks;
+  final YouTubeDownload Function() openYouTube;
 
   // Never attach Karakeep credentials, including on redirects to a CDN.
   final _public = Dio(
@@ -40,29 +46,40 @@ class MediaDownloaderImpl implements MediaDownloader {
     cancel.then((_) => token.cancel());
     Directory? temp;
     try {
-      final url =
-          file.url ?? webUri(await _bookmarks.openableAssetUrl(file.assetId!));
-      if (url == null) throw const NotFoundFailure('Couldn’t open this file.');
-      if (token.isCancelled) return null;
-
       // Stream to a private file. The platform only sees a complete download
       // and can copy it to a document provider without buffering it in Dart.
       temp = await Directory.systemTemp.createTemp('linkstow-');
-      final part = File('${temp.path}/download.part');
-      final response = await _public.downloadUri(
-        url,
-        part.path,
-        cancelToken: token,
-        onReceiveProgress: onProgress,
-      );
-      final expected = int.tryParse(
-        response.headers.value('content-length') ?? '',
-      );
-      if (expected != null &&
-          response.headers.value('content-encoding') == null &&
-          await part.length() != expected) {
-        throw const NetworkFailure('Download incomplete. Try again.');
+      if (token.isCancelled) return null;
+      final nameInProgress = file.youtubeId == null
+          ? 'download.part'
+          : '.download.mp4';
+      final part = File('${temp.path}/$nameInProgress');
+      if (file.youtubeId case final id?) {
+        await openYouTube().write(id, part, token, onProgress);
+      } else {
+        final url =
+            file.url ??
+            webUri(await _bookmarks.openableAssetUrl(file.assetId!));
+        if (url == null) {
+          throw const NotFoundFailure('Couldn’t open this file.');
+        }
+        if (token.isCancelled) return null;
+        final response = await _public.downloadUri(
+          url,
+          part.path,
+          cancelToken: token,
+          onReceiveProgress: onProgress,
+        );
+        final expected = int.tryParse(
+          response.headers.value('content-length') ?? '',
+        );
+        if (expected != null &&
+            response.headers.value('content-encoding') == null &&
+            await part.length() != expected) {
+          throw const NetworkFailure('Download incomplete. Try again.');
+        }
       }
+      if (token.isCancelled) return null;
       final (type, extension) = await _fileType(
         part,
         video: file.video,
@@ -157,7 +174,7 @@ class MediaDownloaderImpl implements MediaDownloader {
     var stem = title?.trim() ?? '';
     if (stem.isEmpty || webUri(stem) != null) {
       // Avoid putting signed query parameters in the file name.
-      stem = file.url?.pathSegments.lastOrNull ?? '';
+      stem = file.youtubeId ?? file.url?.pathSegments.lastOrNull ?? '';
     }
     stem = stem
         .replaceFirst(

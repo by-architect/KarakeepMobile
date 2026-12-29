@@ -45,7 +45,9 @@ class MediaRepositoryImpl implements MediaRepository {
       try {
         final fresh = await _bookmarks.getBookmark(bookmark.id);
         if (fresh.content case LinkContent(:final videoAssetId?)
-            when videoAssetId.isNotEmpty) {
+            when fresh.id == bookmark.id &&
+                fresh.url == bookmark.url &&
+                videoAssetId.isNotEmpty) {
           return MediaFile.asset(videoAssetId, video: true);
         }
       } on Failure {
@@ -69,6 +71,9 @@ class MediaRepositoryImpl implements MediaRepository {
     final target = mediaLink(source.toString());
     if (target == null) return null;
     final stream = target.url;
+    if (target.source == MediaSource.youtube && !inGallery) {
+      return MediaFile.youtube(stream.pathSegments.last);
+    }
     if (stream.isScheme('https') && stream.authority == 'v.redd.it') {
       final id = RegExp(
         r'^/([a-zA-Z0-9]+)/(?:HLSPlaylist\.m3u8|DASHPlaylist\.mpd)$',

@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import UIKit
 import UniformTypeIdentifiers
@@ -38,6 +39,17 @@ final class DownloadStorage: NSObject, FlutterPlugin, UIDocumentPickerDelegate {
     case "releaseFolder":
       // Dropping the stored bookmark is sufficient. Access is scoped to each copy.
       result(nil)
+    case "combineTracks":
+      guard let video = arguments?["video"] as? String,
+        let audio = arguments?["audio"] as? String,
+        let output = arguments?["output"] as? String
+      else {
+        result(Self.combineError)
+        return
+      }
+      DispatchQueue.global(qos: .userInitiated).async {
+        Self.combineTracks(video: video, audio: audio, output: output, result: result)
+      }
     case "save":
       guard let path = arguments?["path"] as? String else {
         result(FlutterError(code: "save_failed", message: "Missing file", details: nil))
@@ -66,6 +78,39 @@ final class DownloadStorage: NSObject, FlutterPlugin, UIDocumentPickerDelegate {
 
   private static var folderError: FlutterError {
     FlutterError(code: "folder_unavailable", message: "Cannot use this folder", details: nil)
+  }
+
+  private static var combineError: FlutterError {
+    FlutterError(code: "combine_failed", message: "Cannot combine video and sound", details: nil)
+  }
+
+  /// Copy the original audio and video tracks without re-encoding.
+  private static func combineTracks(
+    video: String, audio: String, output: String, result: @escaping FlutterResult
+  ) {
+    func finish(_ success: Bool) {
+      DispatchQueue.main.async { result(success ? nil : Self.combineError) }
+    }
+    let movie = AVMutableComposition()
+    for (path, type) in [(video, AVMediaType.video), (audio, AVMediaType.audio)] {
+      let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+      guard let source = asset.tracks(withMediaType: type).first,
+        let track = movie.addMutableTrack(
+          withMediaType: type, preferredTrackID: kCMPersistentTrackID_Invalid)
+      else { return finish(false) }
+      do {
+        try track.insertTimeRange(source.timeRange, of: source, at: .zero)
+        if type == .video { track.preferredTransform = source.preferredTransform }
+      } catch {
+        return finish(false)
+      }
+    }
+    guard let exporter = AVAssetExportSession(
+      asset: movie, presetName: AVAssetExportPresetPassthrough
+    ) else { return finish(false) }
+    exporter.outputURL = URL(fileURLWithPath: output)
+    exporter.outputFileType = .mp4
+    exporter.exportAsynchronously { finish(exporter.status == .completed) }
   }
 
   private static func copy(_ source: URL, to id: String) -> String? {

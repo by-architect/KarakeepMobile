@@ -2,25 +2,28 @@ import 'entities/bookmark.dart';
 
 enum MediaKind { photo, video, player, webVideo }
 
-/// A standalone file, obtained directly or with a fresh signed asset link.
+/// A download source. Resolve temporary links only when Download is pressed.
 class MediaFile {
-  const MediaFile.network(Uri this.url, {required this.video})
-    : assetId = null,
-      pdf = false;
-  const MediaFile.asset(String this.assetId, {required this.video})
-    : url = null,
-      pdf = false;
-  const MediaFile.pdfAsset(String this.assetId)
-    : url = null,
-      video = false,
-      pdf = true;
-  const MediaFile.pdfLink(Uri this.url)
-    : assetId = null,
-      video = false,
-      pdf = true;
+  const MediaFile._({
+    this.url,
+    this.assetId,
+    this.youtubeId,
+    this.video = false,
+    this.pdf = false,
+  });
+
+  const MediaFile.network(Uri url, {required bool video})
+    : this._(url: url, video: video);
+  const MediaFile.asset(String assetId, {required bool video})
+    : this._(assetId: assetId, video: video);
+  const MediaFile.pdfAsset(String assetId)
+    : this._(assetId: assetId, pdf: true);
+  const MediaFile.pdfLink(Uri url) : this._(url: url, pdf: true);
+  const MediaFile.youtube(String id) : this._(youtubeId: id, video: true);
 
   final Uri? url;
   final String? assetId;
+  final String? youtubeId;
   final bool video;
   final bool pdf;
 

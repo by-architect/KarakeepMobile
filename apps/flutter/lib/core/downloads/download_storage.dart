@@ -16,6 +16,17 @@ abstract final class DownloadStorage {
   static Future<void> releaseFolder(String id) =>
       _channel.invokeMethod<void>('releaseFolder', {'folder': id});
 
+  /// Combine compatible local tracks into an MP4 without re-encoding.
+  static Future<void> combineTracks({
+    required String video,
+    required String audio,
+    required String output,
+  }) => _channel.invokeMethod<void>('combineTracks', {
+    'video': video,
+    'audio': audio,
+    'output': output,
+  });
+
   /// With no folder the system asks where to save. Cancel returns null.
   static Future<String?> save({
     required String path,

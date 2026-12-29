@@ -396,6 +396,10 @@ void main() {
         );
         expect(file?.assetId, 'finished');
         expect(file?.video, isTrue);
+        final changed = link('abc', url: 'https://youtu.be/aqz-KE-bpKQ');
+        final other = await repository.findDownload(changed, inGallery: false);
+        expect(other?.assetId, isNull);
+        expect(other?.youtubeId, 'aqz-KE-bpKQ');
         expect(
           await repository.findDownload(
             original,
@@ -404,6 +408,37 @@ void main() {
           ),
           isNull,
         );
+        expect(server.requests, isEmpty);
+      },
+    );
+
+    test(
+      'YouTube videos and Shorts use their video ID when no copy is saved',
+      () async {
+        for (final url in [
+          'https://www.youtube.com/watch?v=M7lc1UVf-VE&t=5',
+          'https://youtu.be/M7lc1UVf-VE',
+          'https://youtube.com/shorts/M7lc1UVf-VE',
+        ]) {
+          final bookmark = link('abc', url: url);
+          bookmarks.items['all'] = [bookmark];
+          final player = (await repository.resolve(
+            bookmark.content as LinkContent,
+          )).single;
+          expect(player.kind, MediaKind.player);
+          for (final item in [player, null]) {
+            final file = await repository.findDownload(
+              bookmark,
+              item: item,
+              inGallery: false,
+            );
+            expect(file?.youtubeId, 'M7lc1UVf-VE');
+            expect(file?.video, isTrue);
+            expect(file?.url, isNull);
+          }
+          expect(bookmarks.items['all']!.single.tags, isEmpty);
+          expect(bookmarks.tags, isEmpty);
+        }
         expect(server.requests, isEmpty);
       },
     );
