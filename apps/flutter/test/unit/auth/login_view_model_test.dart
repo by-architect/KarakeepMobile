@@ -109,11 +109,39 @@ void main() {
         ..emailChanged('ada@example.com')
         ..passwordChanged('pw');
 
-      await vm().submit();
+      expect(await vm().submit(), isTrue);
 
       expect(repo.passwordSignIns.single.email, 'ada@example.com');
       expect(state().submitting, isFalse);
       expect(container.read(sessionControllerProvider).value?.user.name, 'Ada');
+    });
+
+    test('stops when the server check disables password sign-in', () async {
+      repo.serverInfo = const ServerInfo(passwordAuthDisabled: true);
+      vm()
+        ..emailChanged('ada@example.com')
+        ..passwordChanged('pw');
+
+      expect(await vm().submit(), isFalse);
+      expect(state().method, AuthMethod.apiKey);
+      expect(state().submitting, isFalse);
+      expect(repo.passwordSignIns, isEmpty);
+      expect(repo.apiKeySignIns, isEmpty);
+    });
+
+    test('stops if credentials change during the server check', () async {
+      repo.probeGate = Completer();
+      vm()
+        ..emailChanged('ada@example.com')
+        ..passwordChanged('pw');
+
+      final pending = vm().submit();
+      vm().passwordChanged('edited');
+      repo.probeGate!.complete();
+
+      expect(await pending, isFalse);
+      expect(state().canSubmit, isTrue);
+      expect(repo.passwordSignIns, isEmpty);
     });
 
     test('api key sign-in uses the key', () async {
@@ -122,7 +150,7 @@ void main() {
         ..methodChanged(AuthMethod.apiKey)
         ..apiKeyChanged('ak2_pasted');
 
-      await vm().submit();
+      expect(await vm().submit(), isTrue);
 
       expect(repo.apiKeySignIns, ['ak2_pasted']);
     });
@@ -134,7 +162,7 @@ void main() {
         ..emailChanged('ada@example.com')
         ..passwordChanged('bad');
 
-      await vm().submit();
+      expect(await vm().submit(), isFalse);
 
       expect(state().formError, 'Wrong email or password.');
       expect(state().submitting, isFalse);
@@ -148,7 +176,7 @@ void main() {
         ..emailChanged('ada@example.com')
         ..passwordChanged('pw');
 
-      await vm().submit();
+      expect(await vm().submit(), isFalse);
 
       expect(repo.passwordSignIns, isEmpty);
       expect(state().serverStatus, ServerStatus.failed);

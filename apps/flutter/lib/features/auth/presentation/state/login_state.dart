@@ -64,6 +64,14 @@ class LoginState {
     };
   }
 
+  bool hasSameLoginAs(LoginState other) {
+    if (method != other.method || serverUrl != other.serverUrl) return false;
+    return switch (method) {
+      AuthMethod.password => email == other.email && password == other.password,
+      AuthMethod.apiKey => apiKey == other.apiKey,
+    };
+  }
+
   LoginState copyWith({
     String? serverUrl,
     ServerStatus? serverStatus,

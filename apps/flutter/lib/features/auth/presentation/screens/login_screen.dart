@@ -60,10 +60,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  void _suggestLogin() {
+    if (_passwordVisible) setState(() => _passwordVisible = false);
+    // Flutter requests autofill when a field gains focus. Either field can
+    // request the pair, even if the other one already has the keyboard.
+    (_emailFocus.hasFocus ? _passwordFocus : _emailFocus).requestFocus();
+  }
+
+  Future<void> _submit() async {
+    final submitted = ref.read(loginViewModelProvider);
+    if (!submitted.canSubmit) return;
     FocusScope.of(context).unfocus();
-    TextInput.finishAutofillContext();
-    _vm.submit();
+    final signedIn = await _vm.submit();
+    if (!mounted || !signedIn || submitted.method != AuthMethod.password) {
+      return;
+    }
+    // The user may have edited the form while the server was responding.
+    if (submitted.hasSameLoginAs(ref.read(loginViewModelProvider))) {
+      TextInput.finishAutofillContext();
+    }
   }
 
   Future<void> _pasteApiKey() async {
@@ -90,62 +105,59 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           behavior: HitTestBehavior.translucent,
           child: Center(
             child: SingleChildScrollView(
-              keyboardDismissBehavior:
-                  ScrollViewKeyboardDismissBehavior.onDrag,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               padding: const EdgeInsets.fromLTRB(20, 32, 20, 40),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 440),
-                child: AutofillGroup(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const _Brand(),
-                      const SizedBox(height: 36),
-                      _serverSection(state),
-                      const SizedBox(height: 8),
-                      CustomHeadersEditor(
-                        expanded: state.showAdvanced,
-                        headers: state.headers,
-                        headerCount: state.headerCount,
-                        onToggle: () {
-                          if (!state.showAdvanced && state.headers.isEmpty) {
-                            _vm.addHeader();
-                          } else {
-                            _vm.toggleAdvanced();
-                          }
-                        },
-                        onAdd: _vm.addHeader,
-                        onChanged: _vm.updateHeader,
-                        onRemove: _vm.removeHeader,
-                      ),
-                      const SizedBox(height: 24),
-                      _credentialsSection(state),
-                      const SizedBox(height: 20),
-                      if (state.formError != null) ...[
-                        InlineBanner(message: state.formError!),
-                        const SizedBox(height: 16),
-                      ],
-                      PrimaryButton(
-                        label: 'Sign in',
-                        loadingLabel: 'Signing in…',
-                        loading: state.submitting,
-                        onPressed: state.canSubmit ? _submit : null,
-                      ),
-                      const SizedBox(height: 8),
-                      _SignUpLink(serverUrl: state.serverUrl),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Your credentials are exchanged for an API key that '
-                        'stays in this device’s secure storage.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.4,
-                          color: AppColors.muted,
-                        ),
-                      ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const _Brand(),
+                    const SizedBox(height: 36),
+                    _serverSection(state),
+                    const SizedBox(height: 8),
+                    CustomHeadersEditor(
+                      expanded: state.showAdvanced,
+                      headers: state.headers,
+                      headerCount: state.headerCount,
+                      onToggle: () {
+                        if (!state.showAdvanced && state.headers.isEmpty) {
+                          _vm.addHeader();
+                        } else {
+                          _vm.toggleAdvanced();
+                        }
+                      },
+                      onAdd: _vm.addHeader,
+                      onChanged: _vm.updateHeader,
+                      onRemove: _vm.removeHeader,
+                    ),
+                    const SizedBox(height: 24),
+                    _credentialsSection(state),
+                    const SizedBox(height: 20),
+                    if (state.formError != null) ...[
+                      InlineBanner(message: state.formError!),
+                      const SizedBox(height: 16),
                     ],
-                  ),
+                    PrimaryButton(
+                      label: 'Sign in',
+                      loadingLabel: 'Signing in…',
+                      loading: state.submitting,
+                      onPressed: state.canSubmit ? _submit : null,
+                    ),
+                    const SizedBox(height: 8),
+                    _SignUpLink(serverUrl: state.serverUrl),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Your credentials are exchanged for an API key that '
+                      'stays in this device’s secure storage.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -199,50 +211,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 180),
           child: passwordMode
-              ? GroupedSection(
-                  key: const ValueKey(AuthMethod.password),
-                  children: [
-                    FieldRow(
-                      label: 'Email',
-                      controller: _email,
-                      focusNode: _emailFocus,
-                      hint: 'you@example.com',
-                      keyboardType: TextInputType.emailAddress,
-                      textInputAction: TextInputAction.next,
-                      autofillHints: const [
-                        AutofillHints.email,
-                        AutofillHints.username,
-                      ],
-                      onChanged: _vm.emailChanged,
-                      onSubmitted: (_) => _passwordFocus.requestFocus(),
-                    ),
-                    FieldRow(
-                      label: 'Password',
-                      controller: _password,
-                      focusNode: _passwordFocus,
-                      hint: 'Required',
-                      obscureText: !_passwordVisible,
-                      textInputAction: TextInputAction.go,
-                      autofillHints: const [AutofillHints.password],
-                      onChanged: _vm.passwordChanged,
-                      onSubmitted: (_) => _submit(),
-                      trailing: IconButton(
-                        tooltip:
-                            _passwordVisible ? 'Hide password' : 'Show password',
-                        onPressed: () => setState(
-                          () => _passwordVisible = !_passwordVisible,
-                        ),
-                        icon: Icon(
-                          _passwordVisible
-                              ? Icons.visibility_off_outlined
-                              : Icons.visibility_outlined,
-                          size: 20,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
+              ? _passwordFields(state)
               : GroupedSection(
                   key: const ValueKey(AuthMethod.apiKey),
                   footer: Text(
@@ -277,6 +246,61 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
         ),
       ],
+    );
+  }
+
+  Widget _passwordFields(LoginState state) {
+    return AutofillGroup(
+      key: const ValueKey(AuthMethod.password),
+      onDisposeAction: AutofillContextAction.cancel,
+      child: GroupedSection(
+        children: [
+          FieldRow(
+            label: 'Email',
+            controller: _email,
+            focusNode: _emailFocus,
+            hint: 'you@example.com',
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            // iOS uses only the first hint to identify the login field.
+            autofillHints: const [AutofillHints.username, AutofillHints.email],
+            onChanged: _vm.emailChanged,
+            onSubmitted: (_) => _passwordFocus.requestFocus(),
+            trailing: IconButton(
+              tooltip: 'Use saved login',
+              onPressed: state.submitting ? null : _suggestLogin,
+              icon: const Icon(
+                Icons.key_rounded,
+                size: 20,
+                color: AppColors.muted,
+              ),
+            ),
+          ),
+          FieldRow(
+            label: 'Password',
+            controller: _password,
+            focusNode: _passwordFocus,
+            hint: 'Required',
+            obscureText: !_passwordVisible,
+            textInputAction: TextInputAction.go,
+            autofillHints: const [AutofillHints.password],
+            onChanged: _vm.passwordChanged,
+            onSubmitted: (_) => _submit(),
+            trailing: IconButton(
+              tooltip: _passwordVisible ? 'Hide password' : 'Show password',
+              onPressed: () =>
+                  setState(() => _passwordVisible = !_passwordVisible),
+              icon: Icon(
+                _passwordVisible
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 20,
+                color: AppColors.muted,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

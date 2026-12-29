@@ -37,6 +37,9 @@ class FieldRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Revealing a password must not enable predictive typing or learning.
+    final sensitive =
+        obscureText || autofillHints?.contains(AutofillHints.password) == true;
     return Padding(
       padding: EdgeInsets.only(left: 16, right: trailing == null ? 16 : 4),
       child: Row(
@@ -55,7 +58,9 @@ class FieldRow extends StatelessWidget {
               autofillHints: autofillHints,
               obscureText: obscureText,
               autocorrect: false,
-              enableSuggestions: !obscureText,
+              enableSuggestions: !sensitive,
+              enableIMEPersonalizedLearning: !sensitive,
+              enableInlinePrediction: sensitive ? false : null,
               style: const TextStyle(
                 fontSize: 16,
                 color: AppColors.foreground,

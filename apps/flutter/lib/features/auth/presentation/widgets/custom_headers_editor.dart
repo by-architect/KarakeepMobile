@@ -144,6 +144,7 @@ class _HeaderRow extends StatelessWidget {
             flex: 2,
             child: TextFormField(
               initialValue: entry.name,
+              autofillHints: null,
               style: style,
               autocorrect: false,
               decoration: const InputDecoration(hintText: 'Header name'),
@@ -158,6 +159,8 @@ class _HeaderRow extends StatelessWidget {
             flex: 3,
             child: TextFormField(
               initialValue: entry.value,
+              autofillHints: null,
+              enableIMEPersonalizedLearning: false,
               style: style,
               autocorrect: false,
               obscureText: true,

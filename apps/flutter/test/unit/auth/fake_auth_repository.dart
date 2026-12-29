@@ -14,6 +14,7 @@ class FakeAuthRepository implements AuthRepository {
 
   /// When set, probes wait on it — for testing in-flight states.
   Completer<void>? probeGate;
+  Completer<void>? passwordSignInGate;
 
   final probed = <ServerConnection>[];
   final passwordSignIns = <({String email, String password})>[];
@@ -35,6 +36,7 @@ class FakeAuthRepository implements AuthRepository {
     required String password,
   }) async {
     passwordSignIns.add((email: email, password: password));
+    await passwordSignInGate?.future;
     if (signInFailure != null) throw signInFailure!;
     return stored = _session(server);
   }

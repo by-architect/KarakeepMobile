@@ -22,8 +22,8 @@ Karakeep Cloud) and read, sort and clean up your bookmarks from your phone.
 - Email + password, or an API key — the way in for SSO-only servers
 - Custom request headers for servers behind Cloudflare Access, Authelia or
   another auth proxy
-- The password is never stored: it's exchanged for an API key kept in the
-  platform's secure storage
+- Linkstow exchanges your password for an API key and keeps only the key
+  in your phone’s secure storage
 
 **Browse**
 - Link-preview cards with image, title, description, site, every tag and date
@@ -111,6 +111,11 @@ own key, so switching between Play and the others means uninstalling first.
 2. Sign in with **Email & password**, or switch to **API key** and paste a key
    from Karakeep's web UI → Settings → API Keys (needed if you sign in with
    SSO).
+
+Tap **Email** or **Password** to see suggestions from your phone’s password
+manager. Tap the key beside **Email** to request them again. Check the server
+address before you tap **Sign in**. After a successful sign-in, your password
+manager may offer to save or update the login.
 
 Signing out removes the key from the phone. Karakeep doesn't let an API key
 revoke itself, so revoke it on the web if you no longer need it.

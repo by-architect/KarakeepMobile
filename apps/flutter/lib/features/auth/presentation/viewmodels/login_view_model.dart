@@ -72,7 +72,7 @@ class LoginViewModel extends Notifier<LoginState> {
     );
     try {
       final info = await _repo.probeServer(connection);
-      if (token != _probeToken) return null;
+      if (!ref.mounted || token != _probeToken) return null;
       final forceApiKey = info.passwordAuthDisabled;
       state = state.copyWith(
         serverStatus: ServerStatus.reachable,
@@ -81,7 +81,7 @@ class LoginViewModel extends Notifier<LoginState> {
       );
       return info;
     } on Failure catch (f) {
-      if (token != _probeToken) return null;
+      if (!ref.mounted || token != _probeToken) return null;
       state = state.copyWith(
         serverStatus: ServerStatus.failed,
         serverError: () => f.message,
@@ -165,45 +165,55 @@ class LoginViewModel extends Notifier<LoginState> {
 
   // ── Submit ────────────────────────────────────────────────────────────
 
-  Future<void> submit() async {
-    if (!state.canSubmit) return;
+  /// Only a successful sign-in should allow the phone to save the login.
+  Future<bool> submit() async {
+    if (!state.canSubmit) return false;
+    final submitted = state;
     state = state.copyWith(submitting: true, formError: () => null);
 
     final info = await checkServer();
+    if (!ref.mounted) return false;
     final connection = info == null ? null : _connectionOrReport();
     if (info == null || connection == null) {
       state = state.copyWith(submitting: false);
-      return;
+      return false;
     }
 
-    if (state.method == AuthMethod.password && info.passwordAuthDisabled) {
+    // The server check may have already switched the form to API key.
+    if (submitted.method == AuthMethod.password && info.passwordAuthDisabled) {
       state = state.copyWith(
         submitting: false,
         method: AuthMethod.apiKey,
         formError: () =>
             'This server has password sign-in turned off. Use an API key.',
       );
-      return;
+      return false;
+    }
+    if (!submitted.hasSameLoginAs(state)) {
+      state = state.copyWith(submitting: false);
+      return false;
     }
 
     try {
-      final session = switch (state.method) {
+      final session = switch (submitted.method) {
         AuthMethod.password => await _repo.signInWithPassword(
-            server: connection,
-            email: state.email,
-            password: state.password,
-          ),
+          server: connection,
+          email: submitted.email,
+          password: submitted.password,
+        ),
         AuthMethod.apiKey => await _repo.signInWithApiKey(
-            server: connection,
-            apiKey: state.apiKey,
-          ),
+          server: connection,
+          apiKey: submitted.apiKey,
+        ),
       };
-      if (!ref.mounted) return;
+      if (!ref.mounted) return false;
       state = state.copyWith(submitting: false);
       ref.read(sessionControllerProvider.notifier).signedIn(session);
+      return true;
     } on Failure catch (f) {
-      if (!ref.mounted) return;
+      if (!ref.mounted) return false;
       state = state.copyWith(submitting: false, formError: () => f.message);
+      return false;
     }
   }
 }
