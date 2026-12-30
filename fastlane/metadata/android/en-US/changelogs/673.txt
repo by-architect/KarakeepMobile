@@ -1,0 +1,6 @@
+- Swipe up in Reels to browse in the order of your list or search results. Press Back once to return.
+- The screen stays awake while videos play. The speaker button stays within reach, and Linkstow remembers your sound setting.
+- Tap a shortened bookmark description or Reel caption to read it in full.
+- Reddit galleries now show each photo once, in order.
+- Download YouTube videos and Shorts with sound when available.
+- Tap the key beside Email to see saved logins.
