@@ -343,6 +343,14 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
       }
     }
 
+    // A YouTube frame has its own buttons at both edges. Keep the entire
+    // frame tappable and use the full height for video in landscape.
+    final frameInsets = !_reels || item?.usesFrame != true
+        ? EdgeInsets.zero
+        : portrait
+        ? const EdgeInsets.only(top: 56, bottom: 176)
+        : const EdgeInsets.only(right: 216);
+
     Widget page(int i) {
       if (i >= items.length) {
         return _MorePage(error: feed.error, onRetry: _host.loadMore);
@@ -371,27 +379,30 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
           resolved?.isEmpty == true && link != null && isRedditPost(link.url);
       if (media != null &&
           (resolved?.isEmpty != true || (_reels && !redditFallback))) {
-        return BookmarkMediaView(
-          media: media,
-          singlePhotoPages: fullscreen ? null : _pages,
-          reelPages: _reels ? _pages : null,
-          onReady: () {
-            if (mounted && _currentId == bookmark.id) _readyId = bookmark.id;
-          },
-          onSelection: (item, file) {
-            if (mounted && _currentId == bookmark.id) {
-              setState(() => _selection = (item: item, file: file));
-            }
-          },
-          onRetry: () {
-            setState(() {
-              _pageMedia = null;
-              _selection = null;
-              _readyId = null;
-            });
-            if (link != null) ref.invalidate(bookmarkMediaProvider(link));
-          },
-          onOriginal: link == null ? null : () => selectView(_View.browser),
+        return Padding(
+          padding: frameInsets,
+          child: BookmarkMediaView(
+            media: media,
+            singlePhotoPages: fullscreen ? null : _pages,
+            reelPages: _reels ? _pages : null,
+            onReady: () {
+              if (mounted && _currentId == bookmark.id) _readyId = bookmark.id;
+            },
+            onSelection: (item, file) {
+              if (mounted && _currentId == bookmark.id) {
+                setState(() => _selection = (item: item, file: file));
+              }
+            },
+            onRetry: () {
+              setState(() {
+                _pageMedia = null;
+                _selection = null;
+                _readyId = null;
+              });
+              if (link != null) ref.invalidate(bookmarkMediaProvider(link));
+            },
+            onOriginal: link == null ? null : () => selectView(_View.browser),
+          ),
         );
       }
       final original = pageBuilder(
@@ -410,9 +421,7 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
       return _reels ? IgnorePointer(child: original) : original;
     }
 
-    final bottomInset =
-        (gallery ? 48.0 : 0.0) +
-        (item != null && item.kind != MediaKind.photo ? 48.0 : 0.0);
+    final bottomInset = (gallery ? 48.0 : 0.0) + (item?.controlsHeight ?? 0.0);
     final actions = current == null
         ? null
         : _toolbar(
@@ -420,6 +429,8 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
             '${_index + 1} / ${items.length}${feed.hasMore ? '+' : ''}',
             onOriginal: link == null ? null : () => selectView(_View.browser),
             bottomInset: bottomInset,
+            showSound: item != null && item.kind != MediaKind.photo,
+            frameInsets: frameInsets,
           );
 
     final viewer = PopScope(
@@ -513,7 +524,10 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
     // Limit notices to 320 logical pixels so they stay to the side of
     // portrait video on a landscape phone.
     final rightInset = _reels ? math.max(72.0, size.width - 332) : 12.0;
-    final captionHeight = size.height < 350 ? 56.0 : 92.0;
+    final captionHeight = frameInsets.bottom > 0
+        ? frameInsets.bottom
+        : (size.height < 350 ? 56.0 : 92.0) +
+              (link?.description?.trim().isNotEmpty == true ? 20 : 0);
     return SnackBarTheme(
       data: media == null
           ? snackBar
@@ -534,11 +548,15 @@ class _BookmarkViewerScreenState extends ConsumerState<BookmarkViewerScreen> {
     String position, {
     required VoidCallback? onOriginal,
     required double bottomInset,
+    required bool showSound,
+    required EdgeInsets frameInsets,
   }) {
     return ViewerActions(
       bookmark: current,
       position: position,
       reels: _reels,
+      showSound: showSound,
+      frameInsets: frameInsets,
       bottomInset: bottomInset,
       onOriginal: onOriginal,
       onLists: () => showListsSheet(context, host: _host, bookmark: current),

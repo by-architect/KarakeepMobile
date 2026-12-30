@@ -8,6 +8,19 @@ import '../../domain/media_link.dart';
 import 'bookmark_image.dart';
 import 'media_player.dart';
 
+extension MediaControlsLayout on MediaItem {
+  // YouTube uses a separate frame with its own header and timeline. Facebook's
+  // plugin can be opened directly, like a reel, to control its video element.
+  bool get usesFrame =>
+      kind == MediaKind.player && url.host != 'www.facebook.com';
+
+  double get controlsHeight => switch (kind) {
+    MediaKind.photo => 0,
+    MediaKind.video => 48,
+    MediaKind.webVideo || MediaKind.player => usesFrame ? 0 : 76,
+  };
+}
+
 /// Renders a single photo, stream or an ordered, possibly mixed, gallery.
 class BookmarkMediaView extends StatelessWidget {
   const BookmarkMediaView({
@@ -148,13 +161,13 @@ class _GalleryState extends State<_Gallery> with AutomaticKeepAliveClientMixin {
         ? StreamPlayer(
             url: item.url,
             fallback: widget.fallback,
-            loop: widget.reelPages != null,
+            reels: widget.reelPages != null,
             onReady: ready,
           )
         : EmbeddedPlayer(
             url: item.url,
-            isolateVideo: item.kind == MediaKind.webVideo,
-            loop: widget.reelPages != null,
+            isolateVideo: !item.usesFrame,
+            reels: widget.reelPages != null,
             onReady: ready,
             onVideoSource: (url) {
               if (mounted && index == _index) {

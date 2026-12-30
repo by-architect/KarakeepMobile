@@ -12,6 +12,7 @@ class SettingsState {
     required this.linkOpenMode,
     required this.viewerMode,
     required this.mediaLayout,
+    required this.videoMuted,
     required this.autoArchiveReels,
     required this.orientation,
     required this.swipeRight,
@@ -24,6 +25,7 @@ class SettingsState {
   final LinkOpenMode linkOpenMode;
   final ViewerMode viewerMode;
   final MediaLayout mediaLayout;
+  final bool videoMuted;
   final bool autoArchiveReels;
   final OrientationMode orientation;
   final SwipeAction swipeRight;
@@ -36,6 +38,7 @@ class SettingsState {
     LinkOpenMode? linkOpenMode,
     ViewerMode? viewerMode,
     MediaLayout? mediaLayout,
+    bool? videoMuted,
     bool? autoArchiveReels,
     OrientationMode? orientation,
     SwipeAction? swipeRight,
@@ -47,6 +50,7 @@ class SettingsState {
     linkOpenMode: linkOpenMode ?? this.linkOpenMode,
     viewerMode: viewerMode ?? this.viewerMode,
     mediaLayout: mediaLayout ?? this.mediaLayout,
+    videoMuted: videoMuted ?? this.videoMuted,
     autoArchiveReels: autoArchiveReels ?? this.autoArchiveReels,
     orientation: orientation ?? this.orientation,
     swipeRight: swipeRight ?? this.swipeRight,
@@ -71,6 +75,7 @@ class SettingsViewModel extends Notifier<SettingsState> {
       linkOpenMode: repo.linkOpenMode,
       viewerMode: repo.viewerMode,
       mediaLayout: repo.mediaLayout,
+      videoMuted: repo.videoMuted,
       autoArchiveReels: repo.autoArchiveReels,
       orientation: repo.orientation,
       swipeRight: repo.swipeRight,
@@ -93,6 +98,11 @@ class SettingsViewModel extends Notifier<SettingsState> {
   Future<void> setMediaLayout(MediaLayout layout) async {
     state = state.copyWith(mediaLayout: layout);
     await _repo.setMediaLayout(layout);
+  }
+
+  Future<void> setVideoMuted(bool value) async {
+    state = state.copyWith(videoMuted: value);
+    await _repo.setVideoMuted(value);
   }
 
   Future<void> setAutoArchiveReels(bool value) async {

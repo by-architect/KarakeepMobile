@@ -11,6 +11,7 @@ class FakeVideoPlayer extends VideoPlayerPlatform {
   bool looping = false;
   int disposed = 0;
   double volume = 1;
+  final volumesAtPlay = <double>[];
   Duration position = Duration.zero;
   final sources = <DataSource>[];
   final _events = <int, StreamController<VideoEvent>>{};
@@ -53,7 +54,10 @@ class FakeVideoPlayer extends VideoPlayerPlatform {
   }
 
   @override
-  Future<void> play(int playerId) async => playing = true;
+  Future<void> play(int playerId) async {
+    volumesAtPlay.add(volume);
+    playing = true;
+  }
 
   @override
   Future<void> pause(int playerId) async => playing = false;

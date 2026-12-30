@@ -536,6 +536,103 @@ void main() {
       },
     );
 
+    testWidgets('the screen stays awake only during foreground playback', (
+      tester,
+    ) async {
+      final player = installPlayer();
+      settings.mediaLayout = MediaLayout.standard;
+      bookmarks.items['all'] = [clip('a'), link('b')];
+      const channel = MethodChannel('com.byarchitect.linkstow/playback');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final changes = <bool>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'keepScreenOn');
+        changes.add(call.arguments as bool);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await pumpSignedIn(tester);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      expect(changes, isEmpty);
+      await tester.tap(find.text('Clip a'));
+      await tester.pumpAndSettle();
+      expect(changes, [true]);
+      await tester.tap(find.byTooltip('Pause'));
+      await tester.pumpAndSettle();
+      expect(changes, [true, false]);
+      await tester.tap(find.byTooltip('Play'));
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(changes.last, isFalse);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(changes.last, isTrue);
+      player.finish();
+      await tester.pumpAndSettle();
+      expect(changes.last, isFalse);
+      await tester.tap(find.byTooltip('Play'));
+      await tester.pumpAndSettle();
+      expect(changes.last, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(changes.last, isFalse);
+    });
+
+    testWidgets('a Reel caption opens on tap and passes swipes to the feed', (
+      tester,
+    ) async {
+      final player = installPlayer();
+      bookmarks.items['all'] = [clip('a'), clip('b')];
+      await pumpSignedIn(tester);
+      await tester.tap(find.text('Clip a'));
+      await tester.pumpAndSettle();
+      final caption = tester.getCenter(find.text('About a'));
+      await tester.tapAt(caption);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(BottomSheet, 'About a'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(player.playing, isTrue);
+      await tester.flingFrom(caption, const Offset(0, -530), 1800);
+      await tester.pumpAndSettle();
+      expect(find.text('Clip b'), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+    });
+
+    testWidgets(
+      'Reels keeps sound reachable and applies mute before the next play',
+      (tester) async {
+        final player = installPlayer();
+        bookmarks.items['all'] = [clip('a'), clip('b')];
+        await pumpSignedIn(tester);
+        await tester.tap(find.text('Clip a'));
+        await tester.pumpAndSettle();
+        final mute = find.byTooltip('Mute');
+        expect(mute.hitTestable(), findsOneWidget);
+        expect(tester.getSize(mute).shortestSide, greaterThanOrEqualTo(48));
+        expect(
+          tester.getRect(mute).bottom,
+          lessThan(tester.getRect(find.byTooltip('Pause')).top),
+        );
+        await tester.tap(mute);
+        await tester.pumpAndSettle();
+        expect(settings.videoMuted, isTrue);
+        expect(player.volume, 0);
+        await swipeReel(tester);
+        expect(player.volumesAtPlay, [1, 0]);
+        expect(find.byTooltip('Unmute').hitTestable(), findsOneWidget);
+        await tester.tap(find.byTooltip('Exit full screen'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Unmute'));
+        await tester.pumpAndSettle();
+        expect(settings.videoMuted, isFalse);
+        expect(player.volume, 1);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+      },
+    );
+
     List<Object?> watchRotations(WidgetTester tester) {
       final rotations = <Object?>[];
       final messenger = tester.binding.defaultBinaryMessenger;
@@ -767,6 +864,7 @@ void main() {
         await pumpSignedIn(tester, media: [photo, video], downloads: downloads);
         await tester.tap(find.text('Clip one'));
         await tester.pumpAndSettle();
+        expect(find.byTooltip('Mute'), findsNothing);
         await tester.fling(
           find.byType(InteractiveViewer),
           const Offset(-310, 0),
@@ -776,6 +874,11 @@ void main() {
         expect(find.text('2 / 2'), findsOneWidget);
         expect(player.playing, isTrue);
         expect(player.looping, isTrue);
+        expect(find.byTooltip('Mute').hitTestable(), findsOneWidget);
+        expect(
+          tester.getRect(find.byTooltip('Mute')).bottom,
+          lessThan(tester.getRect(find.byTooltip('Pause')).top),
+        );
         expect(bookmarks.items['all']!.first.archived, isFalse);
         await tester.tap(find.byTooltip('Download'));
         await tester.pumpAndSettle();

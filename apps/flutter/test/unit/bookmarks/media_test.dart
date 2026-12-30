@@ -163,7 +163,21 @@ void main() {
         page,
         contains('referrerpolicy="strict-origin-when-cross-origin"'),
       );
+      expect(page, isNot(contains('enablejsapi')));
     });
+
+    test(
+      'the YouTube player receives the saved sound choice before autoplay',
+      () {
+        final url = mediaLink('https://youtu.be/M7lc1UVf-VE?t=30')!.url;
+        final page = playerDocument(url, muted: true);
+        expect(page, contains('start=30'));
+        expect(page, contains('mute=1'));
+        expect(page, contains('enablejsapi=1'));
+        expect(page, contains('origin=https%3A%2F%2Fcom.byarchitect.linkstow'));
+        expect(playerDocument(url), contains('mute=0'));
+      },
+    );
   });
 
   group('post media', () {

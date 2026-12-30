@@ -11,6 +11,8 @@ class InMemorySettings implements SettingsRepository {
   @override
   MediaLayout mediaLayout = MediaLayout.reels;
   @override
+  bool videoMuted = false;
+  @override
   bool autoArchiveReels = false;
   @override
   OrientationMode orientation = OrientationMode.system;
@@ -38,6 +40,8 @@ class InMemorySettings implements SettingsRepository {
   Future<void> setViewerMode(ViewerMode mode) async => viewerMode = mode;
   @override
   Future<void> setMediaLayout(MediaLayout layout) async => mediaLayout = layout;
+  @override
+  Future<void> setVideoMuted(bool value) async => videoMuted = value;
   @override
   Future<void> setAutoArchiveReels(bool value) async =>
       autoArchiveReels = value;

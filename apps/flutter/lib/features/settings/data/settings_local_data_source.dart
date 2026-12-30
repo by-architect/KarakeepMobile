@@ -9,6 +9,7 @@ class SettingsLocalDataSource implements SettingsRepository {
   static const _linkOpenModeKey = 'settings.linkOpenMode';
   static const _viewerModeKey = 'settings.viewerMode';
   static const _mediaLayoutKey = 'settings.mediaLayout';
+  static const _videoMutedKey = 'settings.videoMuted';
   static const _autoArchiveReelsKey = 'settings.autoArchiveReels';
   static const _orientationKey = 'settings.orientation';
   static const _swipeRightKey = 'settings.swipeRight';
@@ -54,6 +55,13 @@ class SettingsLocalDataSource implements SettingsRepository {
   @override
   Future<void> setMediaLayout(MediaLayout layout) =>
       _prefs.setString(_mediaLayoutKey, layout.name);
+
+  @override
+  bool get videoMuted => _prefs.getBool(_videoMutedKey) ?? false;
+
+  @override
+  Future<void> setVideoMuted(bool value) =>
+      _prefs.setBool(_videoMutedKey, value);
 
   @override
   bool get autoArchiveReels => _prefs.getBool(_autoArchiveReelsKey) ?? false;

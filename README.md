@@ -185,6 +185,9 @@ With **In-app viewer** and **Browser** selected, Linkstow checks for media
 when you open a bookmark. It uses Karakeep's saved video when available.
 Otherwise it streams from the site. Direct image links open as photos.
 
+The screen stays awake while a video plays. The speaker button mutes or
+unmutes the player. Linkstow remembers your choice on this device.
+
 Swipe or tap the arrows to move between pictures in a gallery. Pinch to
 zoom in, then drag to move around that picture. Zoom back out to swipe to
 the next one. In a mixed gallery, only the current video plays.
@@ -214,6 +217,10 @@ remaining actions.
 archive the previous bookmark on your server when you swipe past loaded
 media to another reel. Tap **Undo** to restore it. Zooming, moving between
 gallery items and closing the viewer leave the bookmark unchanged.
+
+The speaker button stays at the bottom right while watching a video.
+For YouTube, bookmark actions sit below the player in portrait and beside
+it in landscape. Tap a caption with a description to read it in full.
 
 Tap the rotation button to switch between portrait and landscape. The
 viewer keeps that orientation as you swipe between bookmarks. Closing the

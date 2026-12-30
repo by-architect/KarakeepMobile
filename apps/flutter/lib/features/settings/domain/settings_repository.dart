@@ -42,6 +42,9 @@ abstract interface class SettingsRepository {
   MediaLayout get mediaLayout;
   Future<void> setMediaLayout(MediaLayout layout);
 
+  bool get videoMuted;
+  Future<void> setVideoMuted(bool value);
+
   bool get autoArchiveReels;
   Future<void> setAutoArchiveReels(bool value);
 

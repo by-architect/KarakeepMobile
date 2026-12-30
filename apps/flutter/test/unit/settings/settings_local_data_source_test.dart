@@ -28,6 +28,7 @@ void main() {
       expect(s.linkOpenMode, LinkOpenMode.inAppBrowser);
       expect(s.viewerMode, ViewerMode.browser);
       expect(s.mediaLayout, MediaLayout.reels);
+      expect(s.videoMuted, isFalse);
       expect(s.autoArchiveReels, isFalse);
       expect(s.orientation, OrientationMode.system);
       expect(s.swipeRight, SwipeAction.archive);
@@ -50,6 +51,7 @@ void main() {
     await first.setLinkOpenMode(LinkOpenMode.externalBrowser);
     await first.setViewerMode(ViewerMode.reader);
     await first.setMediaLayout(MediaLayout.reels);
+    await first.setVideoMuted(true);
     await first.setAutoArchiveReels(true);
     await first.setOrientation(OrientationMode.landscape);
     await first.setSwipeRight(SwipeAction.delete);
@@ -59,6 +61,9 @@ void main() {
     expect(second.linkOpenMode, LinkOpenMode.externalBrowser);
     expect(second.viewerMode, ViewerMode.reader);
     expect(second.mediaLayout, MediaLayout.reels);
+    expect(second.videoMuted, isTrue);
+    await second.setVideoMuted(false);
+    expect((await launch()).videoMuted, isFalse);
     expect(second.autoArchiveReels, isTrue);
     expect(second.orientation, OrientationMode.landscape);
     expect(second.swipeRight, SwipeAction.delete);

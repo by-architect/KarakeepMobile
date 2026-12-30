@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -9,69 +10,92 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../settings/presentation/settings_view_model.dart';
 import '../../domain/media_link.dart';
+import 'media_controls.dart';
+import 'playback_screen.dart';
 
 /// Plays directly from the network. No Karakeep headers are passed to the
 /// device player, even for a temporary signed URL from our own server.
-class StreamPlayer extends StatefulWidget {
+class StreamPlayer extends ConsumerStatefulWidget {
   const StreamPlayer({
     super.key,
     required this.url,
     required this.fallback,
-    this.loop = false,
+    this.reels = false,
     this.onReady,
   });
 
   final Uri url;
   final Widget fallback;
-  final bool loop;
+  final bool reels;
   final VoidCallback? onReady;
 
   @override
-  State<StreamPlayer> createState() => _StreamPlayerState();
+  ConsumerState<StreamPlayer> createState() => _StreamPlayerState();
 }
 
-class _StreamPlayerState extends State<StreamPlayer> {
+class _StreamPlayerState extends ConsumerState<StreamPlayer> {
   late final _controller = VideoPlayerController.networkUrl(widget.url);
+  final _screen = PlaybackScreen();
   bool _failed = false;
   Timer? _timeout;
 
   @override
   void initState() {
     super.initState();
+    // The controller applies this volume on initialization, before autoplay.
+    ref.listenManual(
+      settingsViewModelProvider.select((s) => s.videoMuted),
+      (_, muted) => _controller.setVolume(muted ? 0 : 1),
+      fireImmediately: true,
+    );
+    _controller.addListener(_syncScreen);
     _start();
   }
 
+  void _syncScreen() {
+    final video = _controller.value;
+    _screen.playing =
+        !_failed && video.isPlaying && !video.hasError && !video.isCompleted;
+  }
+
+  void _fail() {
+    if (!mounted) return;
+    setState(() => _failed = true);
+    _screen.playing = false;
+  }
+
   Future<void> _start() async {
-    _timeout = Timer(const Duration(seconds: 20), () {
-      if (mounted) setState(() => _failed = true);
-    });
+    _timeout = Timer(const Duration(seconds: 20), _fail);
     try {
       await _controller.initialize();
       _timeout?.cancel();
       if (!mounted || _failed) return;
-      if (widget.loop) await _controller.setLooping(true);
+      if (widget.reels) await _controller.setLooping(true);
       if (mounted) await _controller.play();
       if (mounted && !_controller.value.hasError) widget.onReady?.call();
     } on Exception {
       _timeout?.cancel();
-      if (mounted) setState(() => _failed = true);
+      _fail();
     }
   }
 
   @override
   void didUpdateWidget(StreamPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.loop != oldWidget.loop && _controller.value.isInitialized) {
-      _controller.setLooping(widget.loop);
+    if (widget.reels != oldWidget.reels && _controller.value.isInitialized) {
+      _controller.setLooping(widget.reels);
       // Switching to Reels after the clip ended should start its first loop.
-      if (widget.loop && _controller.value.isCompleted) _controller.play();
+      if (widget.reels && _controller.value.isCompleted) _controller.play();
     }
   }
 
   @override
   void dispose() {
     _timeout?.cancel();
+    _controller.removeListener(_syncScreen);
+    _screen.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -93,7 +117,6 @@ class _StreamPlayerState extends State<StreamPlayer> {
           return const Center(child: CircularProgressIndicator());
         }
         final toggle = video.isPlaying ? _controller.pause : _controller.play;
-        final muted = video.volume == 0;
         return Column(
           children: [
             Expanded(
@@ -162,13 +185,10 @@ class _StreamPlayerState extends State<StreamPlayer> {
                   ),
                 ),
                 Text(_clock(video.duration)),
-                IconButton(
-                  tooltip: muted ? 'Unmute' : 'Mute',
-                  onPressed: () => _controller.setVolume(muted ? 1 : 0),
-                  icon: Icon(
-                    muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                  ),
-                ),
+                if (!widget.reels)
+                  const VideoSoundButton()
+                else
+                  const SizedBox(width: 16),
               ],
             ),
           ],
@@ -190,20 +210,69 @@ String desktopReelAgent(String agent) => agent
     .replaceFirst(' Version/4.0', '')
     .replaceFirst(' Mobile Safari/', ' Safari/');
 
-String playerDocument(Uri player) =>
-    '''<!doctype html>
+String playerDocument(Uri player, {bool muted = false}) {
+  final youtube = player.host == 'www.youtube-nocookie.com';
+  if (youtube) {
+    player = player.replace(
+      queryParameters: {
+        ...player.queryParameters,
+        'enablejsapi': '1',
+        'origin': Uri.parse(_appOrigin).origin,
+        'mute': muted ? '1' : '0',
+      },
+    );
+  }
+  return '''<!doctype html>
 <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>html,body,iframe{margin:0;width:100%;height:100%;border:0;background:black;display:block}</style>
-</head><body><iframe src="${const HtmlEscape().convert(player.toString())}"
+</head><body><iframe id="player" src="${const HtmlEscape().convert(player.toString())}"
   title="Video player" referrerpolicy="strict-origin-when-cross-origin"
   allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen
-  sandbox="allow-scripts allow-same-origin allow-presentation"></iframe></body></html>''';
+  sandbox="allow-scripts allow-same-origin allow-presentation"></iframe>
+${youtube ? _youtubeControls : ''}
+</body></html>''';
+}
+
+// The video lives in a cross-origin frame. Only exchange player commands
+// and state with the specific YouTube frame we created.
+const _youtubeControls = r'''
+<script>
+const frame = document.getElementById('player');
+const origin = new URL(frame.src).origin;
+let muted = new URL(frame.src).searchParams.get('mute') === '1';
+let lastState, lastMuted;
+const send = data => frame.contentWindow.postMessage(JSON.stringify(data), origin);
+window.linkstowSettings = value => {
+  muted = value;
+  send({event: 'command', func: muted ? 'mute' : 'unMute', args: []});
+};
+window.addEventListener('message', event => {
+  if (event.source !== frame.contentWindow || event.origin !== origin) return;
+  let data;
+  try { data = JSON.parse(event.data); } catch { return; }
+  if (data?.event === 'onReady') window.linkstowSettings(muted);
+  const state = data?.event === 'onError' ? -1 : data?.info?.playerState;
+  if (typeof state === 'number' && state !== lastState) {
+    lastState = state;
+    LinkstowPlayback.postMessage(state === 1 ? 'playing' : 'paused');
+  }
+  const soundOff = data?.info?.muted;
+  if (typeof soundOff === 'boolean' && soundOff !== lastMuted) {
+    if (lastMuted !== undefined && soundOff !== muted) {
+      LinkstowPlayback.postMessage(soundOff ? 'mute' : 'unmute');
+    }
+    lastMuted = soundOff;
+  }
+});
+frame.addEventListener('load', () => send({event: 'listening'}));
+</script>''';
 
 /// Reels may be assembled from many segments into a page-local blob. Keep
 /// that video in its original document so the site's stream stays attached.
 /// Only the visible video gets controls, never offscreen recommendations.
-const _focusVideo = r'''
-(() => {
+String focusVideoScript({required bool muted, required bool loop}) =>
+    r'''
+((muted, loop) => {
   const videos = [...document.querySelectorAll('video')];
   const area = v => {
     const r = v.getBoundingClientRect();
@@ -212,6 +281,7 @@ const _focusVideo = r'''
   };
   const video = videos.sort((a, b) => area(b) - area(a))[0];
   if (!video || !area(video) || video.error) return false;
+  video.muted = muted;
   if (!video.videoWidth) {
     if (video.currentSrc && video.paused && !video.dataset.linkstowStarted) {
       video.dataset.linkstowStarted = 'yes';
@@ -227,12 +297,25 @@ const _focusVideo = r'''
     'video[data-linkstow]{visibility:visible!important;pointer-events:auto!important;' +
     'position:fixed!important;inset:0!important;z-index:2147483647!important;' +
     'width:100vw!important;height:100vh!important;max-height:none!important;' +
-    'max-width:none!important;object-fit:contain!important;transform:none!important}';
+    'max-width:none!important;object-fit:contain!important;transform:none!important}' +
+    'video[data-linkstow]::-webkit-media-controls-mute-button{display:none!important}';
   document.head.appendChild(style);
   for (let p = video.parentElement; p; p = p.parentElement) p.dataset.linkstowParent = '';
   video.dataset.linkstow = '';
   video.controls = true;
   video.playsInline = true;
+  window.linkstowSettings = (value, repeat) => {
+    video.loop = repeat;
+    video.muted = value;
+    if (!value && !video.volume) video.volume = 1;
+  };
+  window.linkstowSettings(muted, loop);
+  const report = () => LinkstowPlayback.postMessage(
+    !video.paused && !video.ended && !video.error && video.isConnected ? 'playing' : 'paused');
+  for (const name of ['playing', 'pause', 'ended', 'error', 'emptied']) {
+    video.addEventListener(name, report);
+  }
+  report();
   video.addEventListener('click', e => e.stopPropagation());
   if (Number.isFinite(video.duration)) video.currentTime = 0;
   video.play().catch(() => {});
@@ -241,8 +324,8 @@ const _focusVideo = r'''
   if (direct) return direct;
   const meta = document.querySelector('meta[property="og:video:secure_url"],meta[property="og:video"]');
   return meta && /\.(mp4|mov|webm|m4v)($|[?#])/i.test(meta.content) ? meta.content : true;
-})()
-''';
+})'''
+    '($muted, $loop)';
 
 /// Android quotes JavaScript strings a second time. A page-local blob or
 /// a malformed file link must never prevent the original player from working.
@@ -255,7 +338,7 @@ Uri? reelVideoSource(String result) {
   }
 }
 
-class EmbeddedPlayer extends StatefulWidget {
+class EmbeddedPlayer extends ConsumerStatefulWidget {
   const EmbeddedPlayer({
     super.key,
     required this.url,
@@ -263,7 +346,7 @@ class EmbeddedPlayer extends StatefulWidget {
     required this.onVideoSource,
     required this.fallback,
     this.onReady,
-    this.loop = false,
+    this.reels = false,
   });
 
   final Uri url;
@@ -271,14 +354,17 @@ class EmbeddedPlayer extends StatefulWidget {
   final ValueChanged<Uri> onVideoSource;
   final Widget fallback;
   final VoidCallback? onReady;
-  final bool loop;
+  final bool reels;
 
   @override
-  State<EmbeddedPlayer> createState() => _EmbeddedPlayerState();
+  ConsumerState<EmbeddedPlayer> createState() => _EmbeddedPlayerState();
 }
 
-class _EmbeddedPlayerState extends State<EmbeddedPlayer> {
+class _EmbeddedPlayerState extends ConsumerState<EmbeddedPlayer> {
   late final WebViewController _controller;
+  final _screen = PlaybackScreen();
+  final _playerTap = Stopwatch();
+  bool get _muted => ref.read(settingsViewModelProvider).videoMuted;
   bool _failed = false;
   bool _loading = true;
   Timer? _timeout;
@@ -293,6 +379,10 @@ class _EmbeddedPlayerState extends State<EmbeddedPlayer> {
           )
         : const PlatformWebViewControllerCreationParams();
     _controller = WebViewController.fromPlatformCreationParams(params);
+    ref.listenManual(
+      settingsViewModelProvider.select((s) => s.videoMuted),
+      (_, _) => _applySettings(),
+    );
     _timeout = Timer(const Duration(seconds: 20), _fail);
     _load();
   }
@@ -308,28 +398,47 @@ class _EmbeddedPlayerState extends State<EmbeddedPlayer> {
     if (!mounted || _failed || !_loading) return;
     _timeout?.cancel();
     setState(() => _loading = false);
-    if (widget.isolateVideo) _setLoop();
+    _applySettings();
     widget.onReady?.call();
   }
 
   @override
   void didUpdateWidget(EmbeddedPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_loading &&
-        !_failed &&
-        widget.isolateVideo &&
-        oldWidget.loop != widget.loop) {
-      _setLoop();
-    }
+    if (oldWidget.reels != widget.reels) _applySettings();
   }
 
-  Future<void> _setLoop() async {
+  Future<void> _applySettings() async {
+    if (_loading || _failed) return;
     try {
       await _controller.runJavaScript(
-        'document.querySelector("video[data-linkstow]").loop = ${widget.loop};',
+        'window.linkstowSettings?.($_muted, ${widget.reels});',
       );
     } on PlatformException {
       // The page may have removed its player.
+    }
+  }
+
+  void _onPlayback(JavaScriptMessage event) {
+    if (!mounted || _failed) return;
+    switch (event.message) {
+      case 'playing':
+      case 'paused':
+        _screen.playing = event.message == 'playing';
+      case 'mute':
+      case 'unmute':
+        // YouTube also has its own speaker button. Only save a change
+        // following a touch in that frame. Autoplay can force mute.
+        if (widget.isolateVideo ||
+            !_playerTap.isRunning ||
+            _playerTap.elapsed > const Duration(seconds: 1)) {
+          return;
+        }
+        _playerTap.stop();
+        final muted = event.message == 'mute';
+        if (muted != _muted) {
+          ref.read(settingsViewModelProvider.notifier).setVideoMuted(muted);
+        }
     }
   }
 
@@ -340,7 +449,7 @@ class _EmbeddedPlayerState extends State<EmbeddedPlayer> {
       if (!mounted || _failed) return;
       try {
         final result = await _controller.runJavaScriptReturningResult(
-          _focusVideo,
+          focusVideoScript(muted: _muted, loop: widget.reels),
         );
         if (!mounted || _failed) return;
         if (result == true || (result is String && result != 'false')) {
@@ -388,6 +497,10 @@ class _EmbeddedPlayerState extends State<EmbeddedPlayer> {
       }
       await _controller.setBackgroundColor(AppColors.background);
       await _controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await _controller.addJavaScriptChannel(
+        'LinkstowPlayback',
+        onMessageReceived: _onPlayback,
+      );
       await _controller.setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: _navigate,
@@ -409,7 +522,7 @@ class _EmbeddedPlayerState extends State<EmbeddedPlayer> {
         await _findVideo();
       } else {
         await _controller.loadHtmlString(
-          playerDocument(widget.url),
+          playerDocument(widget.url, muted: _muted),
           baseUrl: _appOrigin,
         );
       }
@@ -419,6 +532,7 @@ class _EmbeddedPlayerState extends State<EmbeddedPlayer> {
   }
 
   Future<void> _stop() async {
+    _screen.dispose();
     try {
       await _controller.loadRequest(Uri.parse('about:blank'));
     } on PlatformException {
@@ -441,7 +555,18 @@ class _EmbeddedPlayerState extends State<EmbeddedPlayer> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        WebViewWidget(controller: _controller),
+        Listener(
+          onPointerDown: (_) => _playerTap
+            ..reset()
+            ..start(),
+          child: WebViewWidget(controller: _controller),
+        ),
+        if (!_loading && !widget.reels)
+          const Positioned(
+            right: 8,
+            bottom: 96,
+            child: VideoSoundButton(overlay: true),
+          ),
         if (_loading)
           const ColoredBox(
             color: AppColors.background,

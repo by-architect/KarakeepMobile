@@ -15,5 +15,17 @@ import UIKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "DownloadStorage") {
       DownloadStorage.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PlaybackScreen") {
+      let channel = FlutterMethodChannel(
+        name: "com.byarchitect.linkstow/playback", binaryMessenger: registrar.messenger())
+      channel.setMethodCallHandler { call, result in
+        guard call.method == "keepScreenOn", let enabled = call.arguments as? Bool else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        UIApplication.shared.isIdleTimerDisabled = enabled
+        result(nil)
+      }
+    }
   }
 }
