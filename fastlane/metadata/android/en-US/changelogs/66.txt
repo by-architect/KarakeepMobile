@@ -1,0 +1,5 @@
+- Swipe down in Reels to see the next photo or video. You can automatically archive bookmarks as you swipe past them.
+- Lock the app in portrait or landscape.
+- Download PDFs from the viewer.
+- Edit, move and collapse nested lists in the side menu. Categories are now called Groups.
+- Turn on automatic bookmark removal for posts that Reddit, Facebook, Instagram or YouTube confirms were deleted. Favorites are always kept. You have eight seconds to undo each removal.
