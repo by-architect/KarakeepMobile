@@ -334,6 +334,43 @@ void main() {
       expect(PostMedia.redditPage('[]'), isEmpty);
     });
 
+    test('ScreenGuard gallery counts each Reddit preview and original once', () {
+      const ids = [
+        '9h39zgxyeesh1',
+        'm0fckhxyeesh1',
+        'b75sxfxyeesh1',
+        'bqp77gxyeesh1',
+        '4ap3wfxyeesh1',
+      ];
+      String preview(String id) =>
+          'https://preview.redd.it/a-little-update-to-screenguard-try-out-the-beta-version-v0-$id.png?width=640&amp;crop=smart';
+      String original(String id) => 'https://i.redd.it/$id.png';
+      final sources = jsonEncode([
+        for (final id in ids) ...[preview(id), original(id)],
+      ]);
+      for (final result in [sources, jsonEncode(sources)]) {
+        final photos = PostMedia.redditPage(result);
+        expect(photos.map((item) => item.url.toString()), ids.map(original));
+        expect(photos[1].download?.url, Uri.parse(original(ids[1])));
+      }
+      final mixed = PostMedia.redditPage(
+        jsonEncode([
+          original(ids.first),
+          preview(ids.first),
+          preview(ids[1]),
+          preview(ids[2]),
+          'https://preview.redd.it/${ids[1]}.png?width=320',
+          original(ids[1]),
+        ]),
+      );
+      expect(mixed.map((item) => item.url.host), [
+        'i.redd.it',
+        'i.redd.it',
+        'preview.redd.it',
+      ]);
+      expect(mixed.last.url.query, 'width=640&crop=smart');
+    });
+
     test('Reddit video posts open the stream with audio', () {
       final video = PostMedia.redditPage(
         '["https://v.redd.it/xyz123/DASHPlaylist.mpd"]',

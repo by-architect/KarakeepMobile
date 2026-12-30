@@ -170,10 +170,22 @@ abstract final class PostMedia {
             : items[stream]?.fileUrl;
         items[stream] = MediaItem(MediaKind.video, stream, fileUrl: file);
       } else if (const {'i.redd.it', 'preview.redd.it'}.contains(url.host)) {
-        items[url] = MediaItem(MediaKind.photo, url);
+        // A gallery slide can contain both a resized preview (with a title
+        // and -v0- prefix) and the original. Replacing a map value preserves
+        // the position of the first occurrence, even if originals come last.
+        final key = _redditPhotoKey(url);
+        if (!items.containsKey(key) || url.host == 'i.redd.it') {
+          items[key] = MediaItem(MediaKind.photo, url);
+        }
       }
     }
     return items.values.toList();
+  }
+
+  static Uri _redditPhotoKey(Uri url) {
+    final id = RegExp(r'^/(?:[^/]+-v\d+-)?([a-zA-Z0-9]+)\.[a-zA-Z0-9]+$')
+        .firstMatch(url.path)?[1];
+    return id == null ? url : Uri.https('i.redd.it', '/$id');
   }
 
   static List<MediaItem> _redditPost(Map post) {
