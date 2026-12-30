@@ -27,6 +27,7 @@ Karakeep Cloud) and read, sort and clean up your bookmarks from your phone.
 
 **Browse**
 - Link-preview cards with image, title, description, site, every tag and date
+- Tap a shortened link description to expand it. Tap it again to collapse it.
 - Drawer with All / Favorites / Archived, your lists (nested, smart lists
   marked) and tags
 - `unarchived / total` count on every list — Karakeep treats archived as

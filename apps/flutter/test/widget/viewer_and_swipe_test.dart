@@ -123,6 +123,45 @@ void main() {
   });
 
   group('viewer', () {
+    testWidgets('only a truncated link description toggles inside its card', (
+      tester,
+    ) async {
+      const description = 'Line one\nLine two\nLine three\nLine four';
+      bookmarks.items['all'] = [
+        Bookmark(
+          id: 'a',
+          createdAt: DateTime.utc(2026),
+          content: const LinkContent(
+            title: 'Long preview',
+            url: 'https://example.org/a',
+            description: description,
+          ),
+        ),
+        Bookmark(
+          id: 'b',
+          createdAt: DateTime.utc(2026),
+          content: const LinkContent(
+            title: 'Short preview',
+            url: 'https://example.org/b',
+            description: 'Just one line',
+          ),
+        ),
+      ];
+      await pumpSignedIn(tester);
+      final text = find.text(description);
+      final height = tester.getSize(text).height;
+      await tester.tap(text);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(text).height, greaterThan(height));
+      expect(find.text('page a browser'), findsNothing);
+      await tester.tap(text);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(text).height, height);
+      await tester.tap(find.text('Just one line'));
+      await tester.pumpAndSettle();
+      expect(find.text('page b browser'), findsOneWidget);
+    });
+
     Bookmark mediaLinkBookmark(String url) => Bookmark(
           id: 'media',
           createdAt: DateTime.utc(2026),

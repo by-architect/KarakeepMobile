@@ -58,19 +58,24 @@ class BookmarkCard extends StatelessWidget {
                       ),
                     ),
                   if (description != null && description.trim().isNotEmpty) ...[
-                    if (!isTextNote) const SizedBox(height: 4),
-                    Text(
-                      description.trim(),
-                      maxLines: isTextNote ? 6 : 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: isTextNote ? 15 : 14,
-                        height: 1.35,
-                        color: isTextNote
-                            ? AppColors.foreground
-                            : AppColors.mutedForeground,
+                    if (isTextNote)
+                      Text(
+                        description.trim(),
+                        maxLines: 6,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          height: 1.35,
+                          color: AppColors.foreground,
+                        ),
+                      )
+                    else ...[
+                      const SizedBox(height: 4),
+                      _LinkDescription(
+                        key: ValueKey(bookmark.id),
+                        text: description.trim(),
                       ),
-                    ),
+                    ],
                   ],
                   if (bookmark.tags.isNotEmpty) ...[
                     const SizedBox(height: 10),
@@ -84,6 +89,78 @@ class BookmarkCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _LinkDescription extends StatefulWidget {
+  const _LinkDescription({super.key, required this.text});
+
+  final String text;
+
+  @override
+  State<_LinkDescription> createState() => _LinkDescriptionState();
+}
+
+class _LinkDescriptionState extends State<_LinkDescription> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    const style = TextStyle(
+      fontSize: 14,
+      height: 1.35,
+      color: AppColors.mutedForeground,
+    );
+    return LayoutBuilder(
+      builder: (context, size) {
+        // Leave the whole card tappable when the description already fits.
+        final preview = TextPainter(
+          text: TextSpan(
+            text: widget.text,
+            style: DefaultTextStyle.of(context).style.merge(style),
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 2,
+        )..layout(maxWidth: size.maxWidth);
+        final truncated = preview.didExceedMaxLines;
+        preview.dispose();
+        if (!truncated) return Text(widget.text, style: style);
+        return Semantics(
+          expanded: _expanded,
+          button: true,
+          hint: _expanded ? 'Collapse description' : 'Expand description',
+          child: InkWell(
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.text,
+                      maxLines: _expanded ? null : 2,
+                      overflow: _expanded
+                          ? TextOverflow.visible
+                          : TextOverflow.ellipsis,
+                      style: style,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(
+                    _expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    color: AppColors.mutedForeground,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }
