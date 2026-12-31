@@ -10,15 +10,13 @@ import '../../bookmarks_providers.dart';
 import '../../domain/entities/bookmark_scope.dart';
 import '../../domain/entities/sort_order.dart';
 import '../feed_host.dart';
-import '../open_bookmark.dart';
 import '../state/home_feed_state.dart';
 import '../viewmodels/home_feed_view_model.dart';
 import '../viewmodels/lists_nav_view_model.dart';
 import '../widgets/add_bookmark.dart';
-import '../widgets/bookmark_card.dart';
+import '../widgets/bookmark_selection.dart';
 import '../widgets/lists_drawer.dart';
 import '../widgets/post_cleanup_bar.dart';
-import '../widgets/swipeable_bookmark.dart';
 
 /// Home: the bookmark feed for the scope picked in the drawer.
 class BookmarksHomeScreen extends ConsumerStatefulWidget {
@@ -29,7 +27,11 @@ class BookmarksHomeScreen extends ConsumerStatefulWidget {
       _BookmarksHomeScreenState();
 }
 
-class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
+class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen>
+    with BookmarkSelection<BookmarksHomeScreen> {
+  @override
+  FeedSource get source => FeedSource.home;
+
   final _scrollController = ScrollController();
   bool _drawerOpen = false;
 
@@ -66,9 +68,9 @@ class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
   }
 
   Future<void> _refresh() => Future.wait([
-        _vm.refresh(),
-        ref.read(listsNavViewModelProvider.notifier).refresh(),
-      ]);
+    _vm.refresh(),
+    ref.read(listsNavViewModelProvider.notifier).refresh(),
+  ]);
 
   void _openSettings() {
     Navigator.of(context).pop(); // close the drawer
@@ -85,73 +87,86 @@ class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
       (previous, next) => _vm.syncLists(previous ?? const [], next),
     );
 
-    return Scaffold(
-      onDrawerChanged: (open) {
-        setState(() => _drawerOpen = open);
-        if (open) ref.read(listsNavViewModelProvider.notifier).refreshIfStale();
-      },
-      drawer: ListsDrawer(
-        selected: state.scope,
-        onSelect: _select,
-        onScopeDeleted: _scopeDeleted,
-        onOpenSettings: _openSettings,
-      ),
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        surfaceTintColor: Colors.transparent,
-        leading: Builder(
-          builder: (context) => IconButton(
-            tooltip: 'Lists',
-            icon: const Icon(Icons.menu_rounded),
-            onPressed: () => Scaffold.of(context).openDrawer(),
-          ),
-        ),
-        titleSpacing: 0,
-        title: _ScopeTitle(scope: state.scope),
-        actions: [
-          IconButton(
-            tooltip: 'Search',
-            icon: const Icon(Icons.search_rounded),
-            onPressed: () => context.push(Routes.search),
-          ),
-          _SortMenu(
-            sort: state.sort,
-            onChanged: (sort) {
-              if (_scrollController.hasClients) _scrollController.jumpTo(0);
-              _vm.setSort(sort);
-            },
-          ),
-          _FilterMenu(
-            showArchived: state.showArchived,
-            enabled: state.archivedFilterApplies,
-            onChanged: _vm.setShowArchived,
-            preventDuplicates: state.scope is ListScope
-                ? state.preventDuplicates
-                : null,
-            onDuplicatesChanged: _vm.setPreventDuplicates,
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: _body(state),
-      ),
-      bottomNavigationBar: autoRemove.isEmpty
-          ? null
-          : PostCleanupBar(
-              key: ValueKey((ref.watch(accountKeyProvider), autoRemove)),
-              feed: state,
-              enabled: autoRemove,
-              drawerOpen: _drawerOpen,
-            ),
-      floatingActionButton: FloatingActionButton(
-        tooltip: 'Add',
-        backgroundColor: AppColors.primary,
-        foregroundColor: AppColors.foreground,
-        onPressed: () =>
-            showAddBookmarkSheet(context, ref, scope: state.scope),
-        child: const Icon(Icons.add_rounded),
+    return selectionScope(
+      Scaffold(
+        onDrawerChanged: (open) {
+          setState(() => _drawerOpen = open);
+          if (open) {
+            ref.read(listsNavViewModelProvider.notifier).refreshIfStale();
+          }
+        },
+        drawer: selecting
+            ? null
+            : ListsDrawer(
+                selected: state.scope,
+                onSelect: _select,
+                onScopeDeleted: _scopeDeleted,
+                onOpenSettings: _openSettings,
+              ),
+        appBar: selecting
+            ? selectionBar()
+            : AppBar(
+                backgroundColor: AppColors.background,
+                surfaceTintColor: Colors.transparent,
+                leading: Builder(
+                  builder: (context) => IconButton(
+                    tooltip: 'Lists',
+                    icon: const Icon(Icons.menu_rounded),
+                    onPressed: () => Scaffold.of(context).openDrawer(),
+                  ),
+                ),
+                titleSpacing: 0,
+                title: _ScopeTitle(scope: state.scope),
+                actions: [
+                  IconButton(
+                    tooltip: 'Search',
+                    icon: const Icon(Icons.search_rounded),
+                    onPressed: () => context.push(Routes.search),
+                  ),
+                  _SortMenu(
+                    sort: state.sort,
+                    onChanged: (sort) {
+                      if (_scrollController.hasClients) {
+                        _scrollController.jumpTo(0);
+                      }
+                      _vm.setSort(sort);
+                    },
+                  ),
+                  _FilterMenu(
+                    showArchived: state.showArchived,
+                    enabled: state.archivedFilterApplies,
+                    onChanged: _vm.setShowArchived,
+                    preventDuplicates: state.scope is ListScope
+                        ? state.preventDuplicates
+                        : null,
+                    onDuplicatesChanged: _vm.setPreventDuplicates,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+              ),
+        body: selecting
+            ? _body(state)
+            : RefreshIndicator(onRefresh: _refresh, child: _body(state)),
+        bottomNavigationBar: selecting
+            ? selectionActions()
+            : autoRemove.isEmpty
+            ? null
+            : PostCleanupBar(
+                key: ValueKey((ref.watch(accountKeyProvider), autoRemove)),
+                feed: state,
+                enabled: autoRemove,
+                drawerOpen: _drawerOpen,
+              ),
+        floatingActionButton: selecting
+            ? null
+            : FloatingActionButton(
+                tooltip: 'Add',
+                backgroundColor: AppColors.primary,
+                foregroundColor: AppColors.foreground,
+                onPressed: () =>
+                    showAddBookmarkSheet(context, ref, scope: state.scope),
+                child: const Icon(Icons.add_rounded),
+              ),
       ),
     );
   }
@@ -195,21 +210,7 @@ class _BookmarksHomeScreenState extends ConsumerState<BookmarksHomeScreen> {
             separatorBuilder: (_, _) => const SizedBox(height: 12),
             itemBuilder: (context, i) {
               if (i == state.bookmarks.length) return _footer(state);
-              final bookmark = state.bookmarks[i];
-              return SwipeableBookmark(
-                key: ValueKey(bookmark.id),
-                host: _vm,
-                bookmark: bookmark,
-                child: BookmarkCard(
-                  bookmark: bookmark,
-                  onTap: () => openBookmark(
-                    context,
-                    ref,
-                    bookmark,
-                    source: FeedSource.home,
-                  ),
-                ),
-              );
+              return selectableCard(state.bookmarks[i]);
             },
           ),
         );
@@ -292,10 +293,10 @@ class _SortMenu extends StatelessWidget {
   final ValueChanged<FeedSort> onChanged;
 
   static String label(SortField field) => switch (field) {
-        SortField.dateAdded => 'Date added',
-        SortField.title => 'Title',
-        SortField.website => 'Website',
-      };
+    SortField.dateAdded => 'Date added',
+    SortField.title => 'Title',
+    SortField.website => 'Website',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -446,10 +447,7 @@ class _Message extends StatelessWidget {
                       ),
                     ),
                   ],
-                  if (action != null) ...[
-                    const SizedBox(height: 8),
-                    action!,
-                  ],
+                  if (action != null) ...[const SizedBox(height: 8), action!],
                 ],
               ),
             ),

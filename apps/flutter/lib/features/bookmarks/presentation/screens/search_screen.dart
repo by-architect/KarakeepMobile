@@ -4,11 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../domain/entities/bookmark_scope.dart';
 import '../feed_host.dart';
-import '../open_bookmark.dart';
 import '../state/search_state.dart';
 import '../viewmodels/search_view_model.dart';
-import '../widgets/bookmark_card.dart';
-import '../widgets/swipeable_bookmark.dart';
+import '../widgets/bookmark_selection.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
@@ -17,7 +15,11 @@ class SearchScreen extends ConsumerStatefulWidget {
   ConsumerState<SearchScreen> createState() => _SearchScreenState();
 }
 
-class _SearchScreenState extends ConsumerState<SearchScreen> {
+class _SearchScreenState extends ConsumerState<SearchScreen>
+    with BookmarkSelection<SearchScreen> {
+  @override
+  FeedSource get source => FeedSource.search;
+
   final _field = TextEditingController();
 
   SearchViewModel get _vm => ref.read(searchViewModelProvider.notifier);
@@ -42,39 +44,46 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       }
     });
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        surfaceTintColor: Colors.transparent,
-        titleSpacing: 0,
-        title: TextField(
-          controller: _field,
-          autofocus: true,
-          autocorrect: false,
-          textInputAction: TextInputAction.search,
-          style: const TextStyle(fontSize: 17),
-          decoration: const InputDecoration(hintText: 'Search bookmarks'),
-          onChanged: _vm.textChanged,
-          onSubmitted: (_) => _vm.search(),
+    return selectionScope(
+      Scaffold(
+        appBar: selecting
+            ? selectionBar()
+            : AppBar(
+                backgroundColor: AppColors.background,
+                surfaceTintColor: Colors.transparent,
+                titleSpacing: 0,
+                title: TextField(
+                  controller: _field,
+                  autofocus: true,
+                  autocorrect: false,
+                  textInputAction: TextInputAction.search,
+                  style: const TextStyle(fontSize: 17),
+                  decoration: const InputDecoration(
+                    hintText: 'Search bookmarks',
+                  ),
+                  onChanged: _vm.textChanged,
+                  onSubmitted: (_) => _vm.search(),
+                ),
+                actions: [
+                  if (state.text.isNotEmpty)
+                    IconButton(
+                      tooltip: 'Clear',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () {
+                        _field.clear();
+                        _vm.textChanged('');
+                      },
+                    ),
+                ],
+              ),
+        bottomNavigationBar: selecting ? selectionActions() : null,
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (!selecting) _Filters(state: state, vm: _vm),
+            Expanded(child: _results(state)),
+          ],
         ),
-        actions: [
-          if (state.text.isNotEmpty)
-            IconButton(
-              tooltip: 'Clear',
-              icon: const Icon(Icons.close_rounded),
-              onPressed: () {
-                _field.clear();
-                _vm.textChanged('');
-              },
-            ),
-        ],
-      ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Filters(state: state, vm: _vm),
-          Expanded(child: _results(state)),
-        ],
       ),
     );
   }
@@ -124,21 +133,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   ),
                 );
               }
-              final bookmark = state.results[i];
-              return SwipeableBookmark(
-                key: ValueKey(bookmark.id),
-                host: _vm,
-                bookmark: bookmark,
-                child: BookmarkCard(
-                  bookmark: bookmark,
-                  onTap: () => openBookmark(
-                    context,
-                    ref,
-                    bookmark,
-                    source: FeedSource.search,
-                  ),
-                ),
-              );
+              return selectableCard(state.results[i]);
             },
           ),
         );

@@ -33,24 +33,50 @@ class BookmarkActions {
       );
 
   Future<Bookmark> toggleArchive(BookmarkFeedHost host, Bookmark b) => _update(
-        host,
-        b,
-        b.copyWith(archived: !b.archived),
-        () => _repo.setArchived(b.id, !b.archived),
-      );
+    host,
+    b,
+    b.copyWith(archived: !b.archived),
+    () => _repo.setArchived(b.id, !b.archived),
+  );
 
-  /// Undo an archive that removed [original] from the feed at [index].
   Future<void> undoArchive(
     BookmarkFeedHost host,
     Bookmark original,
     int index,
+  ) => _undoFlag(
+    host,
+    original,
+    index,
+    original.copyWith(archived: !original.archived),
+    () => _repo.setArchived(original.id, original.archived),
+  );
+
+  Future<void> undoFavourite(
+    BookmarkFeedHost host,
+    Bookmark original,
+    int index,
+  ) => _undoFlag(
+    host,
+    original,
+    index,
+    original.copyWith(favourited: !original.favourited),
+    () => _repo.setFavourited(original.id, original.favourited),
+  );
+
+  /// Restore items in their old position even if the flag change removed them.
+  Future<void> _undoFlag(
+    BookmarkFeedHost host,
+    Bookmark original,
+    int index,
+    Bookmark changed,
+    Future<void> Function() save,
   ) async {
     host.restore(original, index);
     try {
-      await _repo.setArchived(original.id, original.archived);
+      await save();
       _changed();
     } on Failure {
-      host.applyChange(original.copyWith(archived: !original.archived));
+      host.applyChange(changed);
       rethrow;
     }
   }

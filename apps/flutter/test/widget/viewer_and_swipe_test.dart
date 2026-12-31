@@ -84,15 +84,21 @@ void main() {
           bookmarksRepositoryProvider.overrideWithValue(bookmarks),
           homePreferencesProvider.overrideWithValue(prefs),
           ...settingsOverrides(settings: settings),
-          if (downloads != null) mediaDownloaderProvider.overrideWithValue(downloads),
+          if (downloads != null)
+            mediaDownloaderProvider.overrideWithValue(downloads),
           if (media != null)
             bookmarkMediaProvider.overrideWith((ref, link) async => media),
           // No platform web views in tests: pages are just labels.
           bookmarkPageBuilderProvider.overrideWithValue(
             pageBuilder ??
-                (b, mode, {onRedditMedia}) => Center(
-                  child: Text('page ${b.id} ${mode.name}'),
-                ),
+                (
+                  b,
+                  mode, {
+                  required onSwipe,
+                  required onReady,
+                  article,
+                  onRedditMedia,
+                }) => Center(child: Text('page ${b.id} ${mode.name}')),
           ),
         ],
         child: const App(),
@@ -183,6 +189,11 @@ void main() {
       archived: archived,
     );
 
+    Finder viewItem(String label) => find.ancestor(
+      of: find.text(label),
+      matching: find.bySubtype<CheckedPopupMenuItem<Object?>>(),
+    );
+
     Future<void> swipeReel(WidgetTester tester, {bool down = false}) async {
       await tester.fling(
         find.byType(PageView).first,
@@ -208,7 +219,7 @@ void main() {
           await tester.tap(find.text('Clip b'));
           await tester.pumpAndSettle();
           expect(find.text('Reels'), findsOneWidget);
-          expect(find.text('2 / 3'), findsOneWidget);
+          expect(find.text(reversed ? '2 / 4' : '3 / 4'), findsOneWidget);
           await swipeReel(tester);
           expect(find.text(reversed ? 'Clip a' : 'Clip c'), findsOneWidget);
           await swipeReel(tester, down: true);
@@ -217,16 +228,13 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('All bookmarks'), findsOneWidget);
           expect(find.byType(PageView), findsNothing);
-          expect(settings.mediaLayout, MediaLayout.reels);
         },
       );
     }
 
-    testWidgets('Back after switching to Reels restores the search results', (
-      tester,
-    ) async {
+    testWidgets('Back from Reels restores the search results', (tester) async {
       installPlayer();
-      settings.mediaLayout = MediaLayout.standard;
+
       bookmarks.searchResults['clips -is:archived'] = [
         clip('y'),
         link('gap'),
@@ -240,12 +248,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Clip y'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Maximize options'));
-      await tester.pumpAndSettle();
-      await tester.tap(
-        find.widgetWithText(CheckedPopupMenuItem<MediaLayout>, 'Reels'),
-      );
-      await tester.pumpAndSettle();
+      expect(find.byTooltip('Maximize options'), findsNothing);
+      await swipeReel(tester);
+      expect(find.text('page gap browser'), findsOneWidget);
+
       await swipeReel(tester);
       expect(find.text('Clip x'), findsOneWidget);
       await tester.binding.handlePopRoute();
@@ -254,14 +260,13 @@ void main() {
       expect(find.text('Clip y'), findsOneWidget);
       expect(find.text('Clip x'), findsOneWidget);
       expect(find.byType(PageView), findsNothing);
-      expect(settings.mediaLayout, MediaLayout.reels);
     });
 
     testWidgets(
-      'Reels keeps the chosen bookmark, skips articles, loops, and switches back',
+      'Reels plays and loops video, toggles controls, and keeps articles in order',
       (tester) async {
         final player = installPlayer();
-        settings.mediaLayout = MediaLayout.automatic;
+        bookmarks.articles['middle'] = '<p>Read me</p>';
         bookmarks.items['all'] = [
           link('before'),
           clip('a'),
@@ -271,45 +276,37 @@ void main() {
         await pumpSignedIn(tester);
         await tester.tap(find.text('Clip a'));
         await tester.pumpAndSettle();
-        player.finish();
+        expect(find.byTooltip('Maximize options'), findsNothing);
+        expect(find.byTooltip('Full screen'), findsNothing);
+        expect(find.text('2 / 4'), findsOneWidget);
+        expect(bookmarks.readerRequests, isEmpty);
+        await tester.tap(find.byType(VideoPlayer));
         await tester.pumpAndSettle();
-        expect(player.playing, isFalse);
-        await tester.tap(find.byTooltip('Maximize options'));
+        expect(find.byTooltip('Pause'), findsNothing);
+        expect(find.byTooltip('Delete'), findsNothing);
+        expect(find.text('Reels'), findsNothing);
+        expect(player.playing, isTrue);
+        await tester.tap(find.byType(VideoPlayer));
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.widgetWithText(CheckedPopupMenuItem<MediaLayout>, 'Reels'),
-        );
-        await tester.pumpAndSettle();
-        expect(settings.mediaLayout, MediaLayout.reels);
-        expect(find.text('Clip a'), findsOneWidget);
-        expect(find.text('1 / 2'), findsOneWidget);
+        expect(find.byTooltip('Delete'), findsOneWidget);
+        expect(player.sources, hasLength(1));
+
         expect(player.looping, isTrue);
         expect(player.playing, isTrue);
         expect(player.position, Duration.zero);
         expect(find.byTooltip('Add to list'), findsOneWidget);
         await swipeReel(tester);
+        expect(find.text('page middle reader'), findsOneWidget);
+        await tester.tap(find.byTooltip('Next bookmark'));
+        await tester.pumpAndSettle();
         expect(find.text('Clip b'), findsOneWidget);
         expect(player.sources.last.uri, 'https://example.org/b.mp4');
         await swipeReel(tester, down: true);
+        expect(find.text('page middle reader'), findsOneWidget);
+        await tester.tap(find.byTooltip('Previous bookmark'));
+        await tester.pumpAndSettle();
         expect(find.text('Clip a'), findsOneWidget);
         expect(bookmarks.items['all']!.any((b) => b.archived), isFalse);
-        await tester.tap(find.byTooltip('Maximize options'));
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.widgetWithText(CheckedPopupMenuItem<MediaLayout>, 'Full screen'),
-        );
-        await tester.pumpAndSettle();
-        expect(player.looping, isFalse);
-        expect(settings.mediaLayout, MediaLayout.fullScreen);
-        await tester.tap(find.byTooltip('Exit full screen'));
-        await tester.pumpAndSettle();
-        expect(settings.mediaLayout, MediaLayout.standard);
-        expect(find.text('Clip a'), findsOneWidget);
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Clip b'));
-        await tester.pumpAndSettle();
-        expect(find.byTooltip('Full screen'), findsOneWidget);
       },
     );
 
@@ -317,7 +314,7 @@ void main() {
       'reel actions apply to the visible bookmark without leaving Reels',
       (tester) async {
         installPlayer();
-        settings.mediaLayout = MediaLayout.reels;
+
         final downloads = _Downloads();
         bookmarks.items['all'] = [clip('a'), clip('b'), clip('c')];
         bookmarks.lists = const [
@@ -363,9 +360,7 @@ void main() {
       'auto-archive only follows a completed swipe and keeps the next reel visible',
       (tester) async {
         final player = installPlayer();
-        settings
-          ..mediaLayout = MediaLayout.reels
-          ..autoArchiveReels = true;
+        settings.autoArchiveReels = true;
         bookmarks.items['all'] = [clip('a'), link('gap'), clip('b'), clip('c')];
         await pumpSignedIn(tester);
         await tester.tap(find.text('Clip a'));
@@ -375,6 +370,11 @@ void main() {
         expect(bookmarks.items['all']!.first.archived, isFalse);
         await swipeReel(tester);
         expect(bookmarks.items['all']!.first.archived, isTrue);
+        expect(find.text('page gap browser'), findsOneWidget);
+        expect(find.text('Archived'), findsNothing);
+        expect(find.text('Undo'), findsNothing);
+        await tester.tap(find.byTooltip('Next bookmark'));
+        await tester.pumpAndSettle();
         expect(find.text('Clip b'), findsOneWidget);
         expect(player.sources.last.uri, 'https://example.org/b.mp4');
         expect(player.sources, hasLength(2));
@@ -383,11 +383,12 @@ void main() {
         await swipeReel(tester);
         expect(bookmarks.items['all']![2].archived, isTrue);
         expect(find.text('Clip c'), findsOneWidget);
-        expect(find.text('1 / 1'), findsOneWidget);
+        expect(find.text('2 / 2'), findsOneWidget);
+        expect(find.text('Undo'), findsNothing);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(bookmarks.items['all']!.last.archived, isFalse);
-        expect(settings.mediaLayout, MediaLayout.reels);
+
         expect(find.text('All bookmarks'), findsOneWidget);
         expect(find.text('Clip c'), findsOneWidget);
       },
@@ -397,9 +398,7 @@ void main() {
       'failed and already archived media are never auto-archived or unarchived',
       (tester) async {
         final player = installPlayer()..fail = true;
-        settings
-          ..mediaLayout = MediaLayout.reels
-          ..autoArchiveReels = true;
+        settings.autoArchiveReels = true;
         prefs.showArchived = true;
         bookmarks.items['all'] = [
           clip('broken'),
@@ -409,7 +408,7 @@ void main() {
         await pumpSignedIn(tester);
         await tester.tap(find.text('Clip broken'));
         await tester.pumpAndSettle();
-        expect(find.text('Try again'), findsOneWidget);
+        expect(find.text('page broken browser'), findsOneWidget);
         player.fail = false;
         await swipeReel(tester);
         expect(find.text('Clip old'), findsOneWidget);
@@ -428,7 +427,7 @@ void main() {
       'Reels pages through nonmedia batches and follows the feed after removal',
       (tester) async {
         installPlayer();
-        settings.mediaLayout = MediaLayout.reels;
+
         bookmarks = FakeBookmarksRepository(
           pageSize: 1,
           items: {
@@ -439,15 +438,16 @@ void main() {
         await tester.tap(find.text('Clip a'));
         await tester.pumpAndSettle();
         await swipeReel(tester);
+        expect(find.text('page plain browser'), findsOneWidget);
+        await tester.tap(find.byTooltip('Archive'));
+        await tester.pumpAndSettle();
+        expect(find.text('page another browser'), findsOneWidget);
+        await swipeReel(tester);
         expect(find.text('Clip b'), findsOneWidget);
-        expect(find.text('2 / 2'), findsOneWidget);
+        expect(find.text('3 / 3'), findsOneWidget);
         await tester.tap(find.byTooltip('Archive'));
         await tester.pumpAndSettle();
-        expect(find.text('Clip a'), findsOneWidget);
-        await tester.tap(find.byTooltip('Archive'));
-        await tester.pumpAndSettle();
-        expect(find.byType(PageView), findsNothing);
-        expect(find.text('Article plain'), findsOneWidget);
+        expect(find.text('page another browser'), findsOneWidget);
       },
     );
     for (final nextReel in [true, false]) {
@@ -455,14 +455,12 @@ void main() {
         'Reels waits for a slow page before archiving (next reel: $nextReel)',
         (tester) async {
           installPlayer();
-          settings
-            ..mediaLayout = MediaLayout.reels
-            ..autoArchiveReels = true;
+          settings.autoArchiveReels = true;
           final pending = Completer<void>();
           bookmarks = FakeBookmarksRepository(
             pageSize: 1,
             items: {
-              'all': [clip('a'), link('gap'), if (nextReel) clip('b')],
+              'all': [clip('a'), clip('b')],
             },
           )..holdNextPages = pending;
           await pumpSignedIn(tester, settle: false);
@@ -475,6 +473,7 @@ void main() {
           await tester.pump(const Duration(seconds: 1));
           expect(find.text('Clip a'), findsNothing);
           expect(bookmarks.items['all']!.first.archived, isFalse);
+          if (!nextReel) bookmarks.items['all']!.removeLast();
           pending.complete();
           await tester.pumpAndSettle();
           expect(find.text(nextReel ? 'Clip b' : 'Clip a'), findsOneWidget);
@@ -490,57 +489,51 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets(
-      'plays only the visible video and keeps controls in full screen',
-      (tester) async {
-        final player = installPlayer();
-        settings.mediaLayout = MediaLayout.automatic;
-        const url = 'https://example.org/video.mp4';
-        bookmarks.items['all'] = [mediaLinkBookmark(url), link('b')];
-        await pumpSignedIn(tester);
-        expect(player.sources, isEmpty);
-        await tester.tap(find.text('Public post'));
-        await tester.pumpAndSettle();
-        expect(player.sources.single.uri, url);
-        expect(player.sources.single.httpHeaders, isEmpty);
-        expect(player.playing, isTrue);
+    testWidgets('plays only the visible video and keeps controls in Reels', (
+      tester,
+    ) async {
+      final player = installPlayer();
 
-        expect(find.byTooltip('Exit full screen'), findsOneWidget);
-        expect(find.byTooltip('Archive'), findsNothing);
-        expect(player.sources, hasLength(1));
-        await tester.tap(find.byTooltip('Mute'));
-        await tester.tap(find.byTooltip('Pause'));
-        await tester.pumpAndSettle();
-        expect(player.volume, 0);
-        expect(player.playing, isFalse);
-        await tester.tap(find.byType(VideoProgressIndicator));
-        await tester.pumpAndSettle();
-        expect(player.position.inSeconds, closeTo(60, 1));
+      const url = 'https://example.org/video.mp4';
+      bookmarks.items['all'] = [mediaLinkBookmark(url), link('b')];
+      await pumpSignedIn(tester);
+      expect(player.sources, isEmpty);
+      await tester.tap(find.text('Public post'));
+      await tester.pumpAndSettle();
+      expect(player.sources.single.uri, url);
+      expect(player.sources.single.httpHeaders, isEmpty);
+      expect(player.playing, isTrue);
 
-        await tester.binding.handlePopRoute();
-        await tester.pumpAndSettle();
-        expect(find.byTooltip('Archive'), findsOneWidget);
-        expect(player.sources, hasLength(1));
-        await tester.tap(find.byTooltip('Play'));
-        await tester.pumpAndSettle();
-        await tester.fling(
-          find.byType(VideoPlayer),
-          const Offset(-310, 0),
-          1600,
-        );
-        await tester.pumpAndSettle();
-        expect(find.text('page b browser'), findsOneWidget);
-        await waitForPlayerRemoval(tester);
-        expect(player.disposed, 1);
-        expect(player.playing, isFalse);
-      },
-    );
+      expect(find.byTooltip('Exit full screen'), findsNothing);
+      expect(find.byTooltip('Archive'), findsOneWidget);
+
+      expect(player.sources, hasLength(1));
+      await tester.tap(find.byTooltip('Mute'));
+      await tester.tap(find.byTooltip('Pause'));
+      await tester.pumpAndSettle();
+      expect(player.volume, 0);
+      expect(player.playing, isFalse);
+      await tester.tap(find.byType(VideoProgressIndicator));
+      await tester.pumpAndSettle();
+      expect(player.position.inSeconds, closeTo(60, 1));
+
+      expect(find.byTooltip('Archive'), findsOneWidget);
+      expect(player.sources, hasLength(1));
+      await tester.tap(find.byTooltip('Play'));
+      await tester.pumpAndSettle();
+      await tester.fling(find.byType(VideoPlayer), const Offset(0, -530), 1600);
+      await tester.pumpAndSettle();
+      expect(find.text('page b browser'), findsOneWidget);
+      await waitForPlayerRemoval(tester);
+      expect(player.disposed, 1);
+      expect(player.playing, isFalse);
+    });
 
     testWidgets('the screen stays awake only during foreground playback', (
       tester,
     ) async {
       final player = installPlayer();
-      settings.mediaLayout = MediaLayout.standard;
+
       bookmarks.items['all'] = [clip('a'), link('b')];
       const channel = MethodChannel('com.byarchitect.linkstow/playback');
       final messenger = tester.binding.defaultBinaryMessenger;
@@ -622,8 +615,6 @@ void main() {
         await swipeReel(tester);
         expect(player.volumesAtPlay, [1, 0]);
         expect(find.byTooltip('Unmute').hitTestable(), findsOneWidget);
-        await tester.tap(find.byTooltip('Exit full screen'));
-        await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Unmute'));
         await tester.pumpAndSettle();
         expect(settings.videoMuted, isFalse);
@@ -653,9 +644,7 @@ void main() {
     ) async {
       final rotations = watchRotations(tester);
       final player = installPlayer();
-      settings
-        ..mediaLayout = MediaLayout.reels
-        ..autoArchiveReels = true;
+      settings.autoArchiveReels = true;
       bookmarks.items['all'] = [clip('a'), clip('b')];
       await pumpSignedIn(tester);
       await tester.tap(find.text('Clip a'));
@@ -673,13 +662,15 @@ void main() {
       await swipeReel(tester);
       expect(rotations, hasLength(2));
       expect(find.text('Clip b'), findsOneWidget);
-      expect(find.text('Undo').hitTestable(), findsOneWidget);
-      expect(tester.getRect(find.text('Undo')).right, lessThan(332));
+      expect(find.text('Undo'), findsNothing);
+      expect(find.byTooltip('Delete').hitTestable(), findsOneWidget);
+
       expect(find.byTooltip('Mute').hitTestable(), findsOneWidget);
       await tester.tap(find.byTooltip('More'));
       await tester.pumpAndSettle();
-      expect(find.text('Tags'), findsOneWidget);
-      expect(find.text('Delete'), findsOneWidget);
+      expect(find.text('Copy link'), findsOneWidget);
+      expect(find.text('Delete'), findsNothing);
+
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -710,7 +701,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.fling(
           find.text('page a browser'),
-          const Offset(-250, 0),
+          const Offset(0, -530),
           1500,
         );
         await tester.pumpAndSettle();
@@ -765,15 +756,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(downloads.saved.single.file.url?.path, '/one.PDF');
       expect(downloads.saved.single.file.pdf, isTrue);
-      await tester.fling(find.byType(PageView), const Offset(-310, 0), 1600);
+      await swipeReel(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Download'));
       await tester.pumpAndSettle();
       expect(downloads.saved.last.file.assetId, 'document');
       expect(downloads.saved.last.file.pdf, isTrue);
-      await tester.fling(find.byType(PageView), const Offset(-310, 0), 1600);
+      await swipeReel(tester);
       await tester.pumpAndSettle();
       expect(find.byTooltip('Download'), findsNothing);
+    });
+
+    testWidgets('failed playback tries the saved article before the website', (
+      tester,
+    ) async {
+      installPlayer().fail = true;
+      bookmarks.items['all'] = [clip('broken')];
+      bookmarks.articles['broken'] = '<p>Saved transcript</p>';
+      await pumpSignedIn(tester);
+      await tester.tap(find.text('Clip broken'));
+      await tester.pumpAndSettle();
+      expect(find.text('page broken reader'), findsOneWidget);
+      expect(bookmarks.readerRequests, ['broken']);
+      await waitForPlayerRemoval(tester);
     });
 
     testWidgets('a playback error offers retry and the original link', (
@@ -786,20 +791,23 @@ void main() {
       await pumpSignedIn(tester);
       await tester.tap(find.text('Public post'));
       await tester.pumpAndSettle();
+      expect(find.text('page media browser'), findsOneWidget);
+      await tester.tap(find.byTooltip('View'));
+      await tester.pumpAndSettle();
+      await tester.tap(viewItem('Media'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Try again'));
       await tester.pumpAndSettle();
-      expect(player.sources, hasLength(2));
+      expect(player.sources, hasLength(3));
       await tester.tap(find.text('View original'));
       await tester.pumpAndSettle();
       expect(find.text('page media browser'), findsOneWidget);
       player.fail = false;
       await tester.tap(find.byTooltip('View'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Media'));
+      await tester.tap(viewItem('Media'));
       await tester.pumpAndSettle();
       expect(player.playing, isTrue);
-      await tester.tap(find.byTooltip('Exit full screen'));
-      await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
       await waitForPlayerRemoval(tester);
@@ -807,7 +815,7 @@ void main() {
     });
 
     testWidgets(
-      'download can be cancelled in full screen without restarting playback',
+      'download can be cancelled in Reels without restarting playback',
       (tester) async {
         final player = installPlayer();
         final downloads = _Downloads()..hold = true;
@@ -826,8 +834,6 @@ void main() {
         expect(downloads.cancelled, isTrue);
         expect(player.playing, isTrue);
         expect(player.sources, hasLength(1));
-        await tester.tap(find.byTooltip('Exit full screen'));
-        await tester.pumpAndSettle();
         expect(find.byTooltip('Download'), findsOneWidget);
         await tester.pageBack();
         await tester.pumpAndSettle();
@@ -857,9 +863,7 @@ void main() {
           Uri.parse('https://example.org/film.mp4'),
         );
         final downloads = _Downloads();
-        settings
-          ..mediaLayout = MediaLayout.reels
-          ..autoArchiveReels = true;
+        settings.autoArchiveReels = true;
         bookmarks.items['all'] = [clip('one'), clip('two'), clip('three')];
         await pumpSignedIn(tester, media: [photo, video], downloads: downloads);
         await tester.tap(find.text('Clip one'));
@@ -871,7 +875,7 @@ void main() {
           1600,
         );
         await tester.pumpAndSettle();
-        expect(find.text('2 / 2'), findsOneWidget);
+        expect(find.text('Item 2 / 2'), findsOneWidget);
         expect(player.playing, isTrue);
         expect(player.looping, isTrue);
         expect(find.byTooltip('Mute').hitTestable(), findsOneWidget);
@@ -889,16 +893,12 @@ void main() {
           1600,
         );
         await tester.pumpAndSettle();
-        expect(find.text('1 / 2'), findsOneWidget);
+        expect(find.text('Item 1 / 2'), findsOneWidget);
         await swipeReel(tester);
         expect(find.text('Clip two'), findsOneWidget);
         expect(bookmarks.items['all']!.first.archived, isTrue);
-        expect(find.text('1 / 2'), findsNWidgets(2));
-        await tester.tap(find.text('Undo'));
-        await tester.pumpAndSettle();
-        expect(find.text('Clip two'), findsOneWidget);
-        expect(bookmarks.items['all']!.first.archived, isFalse);
-        expect(find.text('2 / 3'), findsOneWidget);
+        expect(find.text('Undo'), findsNothing);
+        expect(find.text('Archived'), findsNothing);
       },
     );
 
@@ -906,9 +906,7 @@ void main() {
       tester,
     ) async {
       final photo = await testPhoto(tester, 'zoom');
-      settings
-        ..mediaLayout = MediaLayout.reels
-        ..autoArchiveReels = true;
+      settings.autoArchiveReels = true;
       bookmarks.items['all'] = [
         mediaLinkBookmark(photo.url.toString()),
         clip('b'),
@@ -935,9 +933,8 @@ void main() {
     });
 
     testWidgets(
-      'a single photo only swipes to a bookmark outside full screen',
+      'photo taps hide and restore controls and only vertical swipes change bookmarks',
       (tester) async {
-        settings.mediaLayout = MediaLayout.automatic;
         final photo = await testPhoto(tester, 'single');
         bookmarks.items['all'] = [
           mediaLinkBookmark(photo.url.toString()),
@@ -946,8 +943,10 @@ void main() {
         await pumpSignedIn(tester);
         await tester.tap(find.text('Public post'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Full screen'));
+        await tester.tap(find.byType(InteractiveViewer));
         await tester.pumpAndSettle();
+        expect(find.byTooltip('Download'), findsNothing);
+
         await tester.fling(
           find.byType(InteractiveViewer),
           const Offset(-310, 0),
@@ -955,14 +954,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(InteractiveViewer), findsOneWidget);
-        await tester.tap(find.byTooltip('Exit full screen'));
+        await tester.tap(find.byType(InteractiveViewer));
         await tester.pumpAndSettle();
-        await tester.fling(
-          find.byType(InteractiveViewer),
-          const Offset(-310, 0),
-          1600,
-        );
-        await tester.pumpAndSettle();
+        expect(find.byTooltip('Download'), findsOneWidget);
+        await swipeReel(tester);
+
         expect(find.text('page b browser'), findsOneWidget);
       },
     );
@@ -970,7 +966,6 @@ void main() {
     testWidgets('gallery pages swipe within their bookmark and zoom', (
       tester,
     ) async {
-      settings.mediaLayout = MediaLayout.automatic;
       final photos = [
         await testPhoto(tester, 'a'),
         await testPhoto(tester, 'b'),
@@ -982,14 +977,18 @@ void main() {
       await pumpSignedIn(tester, media: photos);
       await tester.tap(find.text('Public post'));
       await tester.pumpAndSettle();
-      expect(find.text('1 / 2'), findsOneWidget);
-      await tester.fling(find.byType(InteractiveViewer), const Offset(-310, 0), 1600);
+      expect(find.text('Item 1 / 2'), findsOneWidget);
+      await tester.fling(
+        find.byType(InteractiveViewer),
+        const Offset(-310, 0),
+        1600,
+      );
       await tester.pumpAndSettle();
-      expect(find.text('2 / 2'), findsOneWidget);
+      expect(find.text('Item 2 / 2'), findsOneWidget);
       expect(find.text('Public post'), findsOneWidget);
       await tester.tap(find.byTooltip('Previous item'));
       await tester.pumpAndSettle();
-      expect(find.text('1 / 2'), findsOneWidget);
+      expect(find.text('Item 1 / 2'), findsOneWidget);
       expect(find.byType(InteractiveViewer), findsOneWidget);
 
       final center = tester.getCenter(find.byType(InteractiveViewer));
@@ -1006,9 +1005,9 @@ void main() {
       }
 
       await swipe(-300, 150);
-      expect(find.text('2 / 2'), findsOneWidget);
+      expect(find.text('Item 2 / 2'), findsOneWidget);
       await swipe(300, 650);
-      expect(find.text('1 / 2'), findsOneWidget);
+      expect(find.text('Item 1 / 2'), findsOneWidget);
 
       final left = await tester.startGesture(center - const Offset(0, 30));
       final right = await tester.startGesture(center + const Offset(0, 30));
@@ -1024,7 +1023,7 @@ void main() {
       expect(image.getTransformTo(null).getMaxScaleOnAxis(), greaterThan(1));
       final before = image.localToGlobal(Offset.zero);
       await swipe(-300, 650);
-      expect(find.text('1 / 2'), findsOneWidget);
+      expect(find.text('Item 1 / 2'), findsOneWidget);
       expect(image.localToGlobal(Offset.zero).dx, lessThan(before.dx));
     });
 
@@ -1035,60 +1034,75 @@ void main() {
         link('b'),
       ];
       final photo = await testPhoto(tester, 'photo');
-      await pumpSignedIn(tester, media: [
-        photo,
-        MediaItem(MediaKind.video, Uri.parse('https://example.org/movie.mp4')),
-      ]);
+      await pumpSignedIn(
+        tester,
+        media: [
+          photo,
+          MediaItem(
+            MediaKind.video,
+            Uri.parse('https://example.org/movie.mp4'),
+          ),
+        ],
+      );
       await tester.tap(find.text('Public post'));
       await tester.pumpAndSettle();
       expect(player.sources, isEmpty);
-      await tester.fling(find.byType(InteractiveViewer), const Offset(-310, 0), 1600);
+      await tester.fling(
+        find.byType(InteractiveViewer),
+        const Offset(-310, 0),
+        1600,
+      );
       await tester.pumpAndSettle();
-      expect(find.text('2 / 2'), findsOneWidget);
+      expect(find.text('Item 2 / 2'), findsOneWidget);
       expect(player.playing, isTrue);
       await tester.fling(find.byType(VideoPlayer), const Offset(310, 0), 1600);
       await tester.pumpAndSettle();
-      expect(find.text('1 / 2'), findsOneWidget);
+      expect(find.text('Item 1 / 2'), findsOneWidget);
       await waitForPlayerRemoval(tester);
       expect(player.playing, isFalse);
     });
 
-    testWidgets('download follows the current gallery item and uses the selected folder',
-        (tester) async {
-      settings.mediaLayout = MediaLayout.automatic;
-      final downloads = _Downloads();
-      settings.downloads = const DownloadPreferences(
-        folder: (id: 'tree1', name: 'Photos'),
-        askEveryTime: false,
-      );
-      final photos = [await testPhoto(tester, 'first'), await testPhoto(tester, 'second')];
-      bookmarks.items['all'] = [mediaLinkBookmark('https://reddit.com/gallery/abc')];
-      await pumpSignedIn(tester, media: photos, downloads: downloads);
-      await tester.tap(find.text('Public post'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Next item'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('View'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Media'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Full screen'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Download'));
-      await tester.pumpAndSettle();
-      expect(downloads.saved.single.file.url, photos.last.url);
-      expect(downloads.saved.single.folder, 'tree1');
-      expect(downloads.saved.single.title, 'Public post - 2');
-      expect(find.text('Saved photo.jpg'), findsOneWidget);
-      await tester.tap(find.byTooltip('Previous item'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Download'));
-      await tester.pumpAndSettle();
-      expect(downloads.saved.last.file.url, photos.first.url);
-    });
+    testWidgets(
+      'download follows the current gallery item and uses the selected folder',
+      (tester) async {
+        final downloads = _Downloads();
+        settings.downloads = const DownloadPreferences(
+          folder: (id: 'tree1', name: 'Photos'),
+          askEveryTime: false,
+        );
+        final photos = [
+          await testPhoto(tester, 'first'),
+          await testPhoto(tester, 'second'),
+        ];
+        bookmarks.items['all'] = [
+          mediaLinkBookmark('https://reddit.com/gallery/abc'),
+        ];
+        await pumpSignedIn(tester, media: photos, downloads: downloads);
+        await tester.tap(find.text('Public post'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Next item'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('View'));
+        await tester.pumpAndSettle();
+        await tester.tap(viewItem('Media'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Download'));
+        await tester.pumpAndSettle();
+        expect(downloads.saved.single.file.url, photos.last.url);
+        expect(downloads.saved.single.folder, 'tree1');
+        expect(downloads.saved.single.title, 'Public post - 2');
+        expect(find.text('Saved photo.jpg'), findsOneWidget);
+        await tester.tap(find.byTooltip('Previous item'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Download'));
+        await tester.pumpAndSettle();
+        expect(downloads.saved.last.file.url, photos.first.url);
+      },
+    );
 
-    testWidgets('a Reddit post can supply video when the public lookup fails',
-        (tester) async {
+    testWidgets('a Reddit post can supply video when the public lookup fails', (
+      tester,
+    ) async {
       final player = installPlayer();
       bookmarks.items['all'] = [
         mediaLinkBookmark('https://reddit.com/r/test/s/abc'),
@@ -1097,10 +1111,18 @@ void main() {
       await pumpSignedIn(
         tester,
         media: [],
-        pageBuilder: (bookmark, mode, {onRedditMedia}) {
-          found = onRedditMedia;
-          return const Text('original post');
-        },
+        pageBuilder:
+            (
+              bookmark,
+              mode, {
+              required onSwipe,
+              required onReady,
+              article,
+              onRedditMedia,
+            }) {
+              found = onRedditMedia;
+              return const Text('original post');
+            },
       );
       await tester.tap(find.text('Public post'));
       await tester.pumpAndSettle();
@@ -1110,11 +1132,9 @@ void main() {
       expect(player.sources.single.uri, stream.toString());
       expect(player.playing, isTrue);
       expect(find.byTooltip('Download'), findsOneWidget);
-      await tester.tap(find.byTooltip('Exit full screen'));
-      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('View'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Browser'));
+      await tester.tap(viewItem('Website'));
       await tester.pumpAndSettle();
       expect(find.text('original post'), findsOneWidget);
       expect(found, isNull);
@@ -1122,34 +1142,46 @@ void main() {
       expect(player.playing, isFalse);
     });
 
-    testWidgets('Reader avoids loading videos until Media is chosen',
-        (tester) async {
+    testWidgets('media takes priority and can switch to Reader and back', (
+      tester,
+    ) async {
       final player = installPlayer();
-      settings.viewerMode = ViewerMode.reader;
-      bookmarks.items['all'] = [mediaLinkBookmark('https://example.org/video.mp4')];
+      bookmarks.articles['media'] = '<p>Reader media</p>';
+
+      bookmarks.items['all'] = [
+        mediaLinkBookmark('https://example.org/video.mp4'),
+      ];
       await pumpSignedIn(tester);
       await tester.tap(find.text('Public post'));
       await tester.pumpAndSettle();
-      expect(find.text('page media reader'), findsOneWidget);
-      expect(find.byTooltip('Download'), findsNothing);
-      expect(player.sources, isEmpty);
+      expect(player.playing, isTrue);
+      expect(bookmarks.readerRequests, isEmpty);
       await tester.tap(find.byTooltip('View'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Media'));
+      await tester.tap(viewItem('Reader'));
+      await tester.pumpAndSettle();
+      expect(find.text('page media reader'), findsOneWidget);
+      expect(find.byTooltip('Download'), findsNothing);
+      await waitForPlayerRemoval(tester);
+
+      await tester.tap(find.byTooltip('View'));
+      await tester.pumpAndSettle();
+      await tester.tap(viewItem('Media'));
       await tester.pumpAndSettle();
       expect(player.playing, isTrue);
-      expect(settings.viewerMode, ViewerMode.reader);
-      await tester.tap(find.byTooltip('Exit full screen'));
-      await tester.pumpAndSettle();
+
       await tester.pageBack();
       await tester.pumpAndSettle();
       await waitForPlayerRemoval(tester);
     });
 
-    testWidgets('a non-media Reddit post and Reader preference use ordinary pages',
-        (tester) async {
-      settings.mediaLayout = MediaLayout.automatic;
-      bookmarks.items['all'] = [mediaLinkBookmark('https://reddit.com/comments/abc')];
+    testWidgets('a Reddit post with no media can switch to Reader', (
+      tester,
+    ) async {
+      bookmarks.articles['media'] = '<p>Saved article</p>';
+      bookmarks.items['all'] = [
+        mediaLinkBookmark('https://reddit.com/comments/abc'),
+      ];
       await pumpSignedIn(tester, media: []);
       await tester.tap(find.text('Public post'));
       await tester.pumpAndSettle();
@@ -1157,10 +1189,9 @@ void main() {
       expect(find.byType(BookmarkMediaView), findsNothing);
       await tester.tap(find.byTooltip('View'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Reader'));
+      await tester.tap(viewItem('Reader'));
       await tester.pumpAndSettle();
       expect(find.text('page media reader'), findsOneWidget);
-      expect(settings.viewerMode, ViewerMode.reader);
     });
 
     Future<void> openFirst(WidgetTester tester) async {
@@ -1173,13 +1204,13 @@ void main() {
     testWidgets('swipes to the next and previous bookmark', (tester) async {
       await openFirst(tester);
 
-      await tester.fling(find.text('page a browser'), const Offset(-250, 0), 1500);
-      await tester.pumpAndSettle();
-      expect(find.text('page b browser'), findsOneWidget);
-      expect(find.text('Article b'), findsOneWidget); // title bar
+      await swipeReel(tester);
 
-      await tester.fling(find.text('page b browser'), const Offset(250, 0), 1500);
-      await tester.pumpAndSettle();
+      expect(find.text('page b browser'), findsOneWidget);
+      expect(find.textContaining('Article b'), findsOneWidget);
+
+      await swipeReel(tester, down: true);
+
       expect(find.text('page a browser'), findsOneWidget);
     });
 
@@ -1279,16 +1310,35 @@ void main() {
       expect(bookmarks.deleted, ['a']);
     });
 
-    testWidgets('title menu switches to reader and remembers it',
-        (tester) async {
-      await openFirst(tester);
-      await tester.tap(find.byTooltip('View'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Reader'));
-      await tester.pumpAndSettle();
-      expect(find.text('page a reader'), findsOneWidget);
-      expect(settings.viewerMode, ViewerMode.reader);
-    });
+    testWidgets(
+      'an article opens in Reader, switching to Website is local to that item',
+      (tester) async {
+        bookmarks.articles.addAll({
+          'a': '<p>Reader a</p>',
+          'b': '<p>Reader b</p>',
+        });
+        await pumpSignedIn(tester);
+        await tester.tap(find.text('Article a'));
+        await tester.pumpAndSettle();
+        expect(find.text('page a reader'), findsOneWidget);
+        await tester.fling(find.byTooltip('View'), const Offset(-100, 0), 1200);
+        await tester.pumpAndSettle();
+        expect(find.text('page a browser'), findsOneWidget);
+        await swipeReel(tester);
+        expect(find.text('page b reader'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'articles without readable text or with lookup errors use the website',
+      (tester) async {
+        bookmarks.articles['a'] = '<script>test()</script><p>&nbsp;</p>';
+        bookmarks.failing.add('b');
+        await openFirst(tester);
+        await swipeReel(tester);
+        expect(find.text('page b browser'), findsOneWidget);
+      },
+    );
   });
 
   group('card swipes', () {
@@ -1379,29 +1429,34 @@ void main() {
     });
   });
 
-  testWidgets('the list picker explains a duplicate and leaves the row unchecked',
-      (tester) async {
-    bookmarks.lists = const [BookmarkList(id: 'L', name: 'Later', icon: '📋')];
-    bookmarks.items['list:L'] = [link('copy', url: 'https://example.com/a')];
-    await pumpSignedIn(tester);
-    await tester.tap(find.text('Article a'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Lists'));
-    await tester.pumpAndSettle();
-    final row = find.widgetWithText(CheckboxListTile, '📋  Later');
-    await tester.tap(row);
-    await tester.pumpAndSettle();
-    expect(tester.widget<CheckboxListTile>(row).value, isFalse);
-    expect(find.textContaining('same tags'), findsOneWidget);
-    expect(bookmarks.listMembership, isEmpty);
-  });
+  testWidgets(
+    'the list picker explains a duplicate and leaves the row unchecked',
+    (tester) async {
+      bookmarks.lists = const [
+        BookmarkList(id: 'L', name: 'Later', icon: '📋'),
+      ];
+      bookmarks.items['list:L'] = [link('copy', url: 'https://example.com/a')];
+      await pumpSignedIn(tester);
+      await tester.tap(find.text('Article a'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Add to list'));
+      await tester.pumpAndSettle();
+      final row = find.widgetWithText(CheckboxListTile, '📋  Later');
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(tester.widget<CheckboxListTile>(row).value, isFalse);
+      expect(find.textContaining('same tags'), findsOneWidget);
+      expect(bookmarks.listMembership, isEmpty);
+    },
+  );
 
-  testWidgets('the lists sheet makes a new list with the bookmark in it',
-      (tester) async {
+  testWidgets('the lists sheet makes a new list with the bookmark in it', (
+    tester,
+  ) async {
     await pumpSignedIn(tester);
     await tester.tap(find.text('Article a'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Lists')); // the viewer's toolbar
+    await tester.tap(find.byTooltip('Add to list')); // the viewer's toolbar
     await tester.pumpAndSettle();
     expect(find.text('Add to lists'), findsOneWidget);
 

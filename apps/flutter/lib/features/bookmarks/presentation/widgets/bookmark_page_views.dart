@@ -1,55 +1,60 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:html/parser.dart' as html;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../../../core/error/failure.dart';
 import '../../../../core/theme/app_colors.dart';
-import '../../../settings/domain/settings_repository.dart';
 import '../../bookmarks_providers.dart';
 import '../../data/mappers/post_media.dart';
 import '../../domain/entities/bookmark.dart';
 import '../../domain/media_link.dart';
-import 'bookmark_image.dart';
+import '../open_bookmark.dart';
+import 'reel_scroll.dart';
+
+enum ViewerMode { browser, reader }
 
 /// Builds the body of one viewer page. Swapped in tests, where platform
 /// web views don't exist.
 typedef BookmarkPageBuilder = Widget Function(
   Bookmark bookmark,
   ViewerMode mode, {
+  required ValueChanged<int> onSwipe,
+  required ValueChanged<bool> onReady,
+  String? article,
   ValueChanged<List<MediaItem>>? onRedditMedia,
 });
 
 final bookmarkPageBuilderProvider = Provider<BookmarkPageBuilder>(
-  (ref) => (bookmark, mode, {onRedditMedia}) => BookmarkPageView(
+  (ref) =>
+      (
+        bookmark,
+        mode, {
+        required onSwipe,
+        required onReady,
+        article,
+        onRedditMedia,
+      }) => BookmarkPageView(
+        onSwipe: onSwipe,
+        onReady: onReady,
+        article: article,
         bookmark: bookmark,
         mode: mode,
         onRedditMedia: onRedditMedia,
       ),
 );
 
-/// Which touches a web page gets while they happen: vertical drags (scroll)
-/// and long presses (select text). Horizontal drags stay with the viewer and
-/// swipe to the next or previous bookmark. With no recognizers a platform
-/// view only gets gestures nothing else claimed — and the viewer's swipe
-/// claims any drag that moves a little sideways, so pages wouldn't scroll.
-final _webPageGestures = <Factory<OneSequenceGestureRecognizer>>{
-  Factory<VerticalDragGestureRecognizer>(VerticalDragGestureRecognizer.new),
-  Factory<LongPressGestureRecognizer>(LongPressGestureRecognizer.new),
-};
-
 /// Whether a web view can show [uri] itself.
 bool opensInWebView(Uri uri) => const {
-      'http',
-      'https',
-      'about',
-      'data',
-      'blob',
-      'javascript',
-    }.contains(uri.scheme.toLowerCase());
+  'http',
+  'https',
+  'about',
+  'data',
+  'blob',
+  'javascript',
+}.contains(uri.scheme.toLowerCase());
 
 /// What to hand to the phone for a link only another app can open.
 /// `intent://host/path#Intent;scheme=fb;…;end` (Chrome's app-link format)
@@ -67,10 +72,23 @@ Uri? appLinkTarget(Uri uri) {
 }
 
 /// Reader-view HTML for a bookmark, loaded once per page.
-final readerHtmlProvider =
-    FutureProvider.autoDispose.family<String?, String>((ref, id) {
-  return ref.read(bookmarksRepositoryProvider).getReaderHtml(id);
-});
+final readerHtmlProvider = FutureProvider.autoDispose.family<String?, String>((
+  ref,
+  id,
+) async {
+  try {
+    final body = await ref.watch(bookmarksRepositoryProvider).getReaderHtml(id);
+    if (body == null) return null;
+    final fragment = html.parseFragment(body);
+    fragment
+        .querySelectorAll('style,script,noscript,template')
+        .forEach((e) => e.remove());
+    return fragment.text?.trim().isNotEmpty == true ? body : null;
+  } on Failure {
+    // A missing article or a failed crawl still leaves the original site.
+    return null;
+  }
+}, retry: (_, _) => null);
 
 /// One bookmark's content: the page (browser or reader) for links, the text
 /// for notes, the image or a PDF opener for uploads.
@@ -79,44 +97,60 @@ class BookmarkPageView extends StatelessWidget {
     super.key,
     required this.bookmark,
     required this.mode,
+    required this.onSwipe,
+    required this.onReady,
+    this.article,
     this.onRedditMedia,
   });
 
   final Bookmark bookmark;
   final ViewerMode mode;
+  final String? article;
+  final ValueChanged<int> onSwipe;
+  final ValueChanged<bool> onReady;
   final ValueChanged<List<MediaItem>>? onRedditMedia;
 
   @override
   Widget build(BuildContext context) {
     return switch (bookmark.content) {
       LinkContent(:final url) => switch (mode) {
-          ViewerMode.browser => _LivePage(url: url, onRedditMedia: onRedditMedia),
-          ViewerMode.reader => _ReaderPage(bookmark: bookmark, url: url),
-        },
-      TextContent(:final text) => _TextPage(text: text),
-      AssetContent(assetType: AssetKind.image, :final assetId) =>
-        InteractiveViewer(
-          maxScale: 5,
-          child: Center(
-            child: BookmarkImage(
-              image: ServerImage(assetId),
-              fit: BoxFit.contain,
-            ),
-          ),
+        ViewerMode.browser => _LivePage(
+          url: url,
+          onRedditMedia: onRedditMedia,
+          onSwipe: onSwipe,
+          onReady: onReady,
         ),
-      AssetContent(:final assetId, :final fileName) =>
-        _PdfPage(assetId: assetId, fileName: fileName),
+        ViewerMode.reader => _ReaderPage(
+          bookmark: bookmark,
+          url: url,
+          html: article!,
+          onSwipe: onSwipe,
+          onReady: onReady,
+        ),
+      },
+      TextContent(:final text) => _TextPage(text: text, onSwipe: onSwipe),
+      AssetContent(:final assetId, :final fileName) => _PdfPage(
+        assetId: assetId,
+        fileName: fileName,
+      ),
       UnknownContent() => const _Notice(
-          icon: Icons.help_outline_rounded,
-          text: 'This kind of bookmark can’t be shown yet.',
-        ),
+        icon: Icons.help_outline_rounded,
+        text: 'This kind of bookmark can’t be shown yet.',
+      ),
     };
   }
 }
 
 /// The live website.
 class _LivePage extends StatefulWidget {
-  const _LivePage({required this.url, this.onRedditMedia});
+  const _LivePage({
+    required this.url,
+    required this.onSwipe,
+    required this.onReady,
+    this.onRedditMedia,
+  });
+  final ValueChanged<int> onSwipe;
+  final ValueChanged<bool> onReady;
 
   final String url;
   final ValueChanged<List<MediaItem>>? onRedditMedia;
@@ -153,7 +187,14 @@ class _LivePageState extends State<_LivePage> {
             if (mounted) setState(() => _progress = p);
           },
           onPageStarted: (_) {
-            if (mounted && _error != null) setState(() => _error = null);
+            if (!mounted) return;
+            widget.onReady(false);
+            if (_error != null) setState(() => _error = null);
+          },
+          onPageFinished: (_) {
+            if (mounted && _error == null && !_checkingPost) {
+              widget.onReady(true);
+            }
           },
           onNavigationRequest: _onNavigation,
           onWebResourceError: _onError,
@@ -189,7 +230,10 @@ class _LivePageState extends State<_LivePage> {
         // A shared post may still be redirecting.
       }
     }
-    if (mounted) setState(() => _checkingPost = false);
+    if (mounted && _checkingPost) {
+      setState(() => _checkingPost = false);
+      widget.onRedditMedia?.call(const []);
+    }
   }
 
   static const _redditSources = r'''
@@ -241,6 +285,8 @@ class _LivePageState extends State<_LivePage> {
     if (error.isForMainFrame != true || !mounted) return;
     // A navigation cut short (e.g. the app redirect prevented above).
     if (error.description.contains('ERR_ABORTED')) return;
+    widget.onReady(false);
+    if (_checkingPost) widget.onRedditMedia?.call(const []);
     setState(() {
       _checkingPost = false;
       _error = switch (error.errorType) {
@@ -277,10 +323,7 @@ class _LivePageState extends State<_LivePage> {
     final appLink = _appLink;
     return Stack(
       children: [
-        WebViewWidget(
-          controller: _controller,
-          gestureRecognizers: _webPageGestures,
-        ),
+        ReelWebView(controller: _controller, onSwipe: widget.onSwipe),
         if (_checkingPost && widget.onRedditMedia != null && error == null)
           const ColoredBox(
             color: AppColors.background,
@@ -306,8 +349,8 @@ class _LivePageState extends State<_LivePage> {
                     child: const Text('Try again'),
                   ),
                   TextButton(
-                    onPressed: () => _launch(Uri.parse(widget.url)),
-                    child: const Text('Open in browser'),
+                    onPressed: () => openExternalLink(context, widget.url),
+                    child: const Text('Open in default app'),
                   ),
                 ],
               ),
@@ -378,18 +421,27 @@ class _AppLinkBar extends StatelessWidget {
 
 /// Karakeep's saved article, styled for the black theme. Links inside open
 /// in the browser app.
-class _ReaderPage extends ConsumerStatefulWidget {
-  const _ReaderPage({required this.bookmark, required this.url});
+class _ReaderPage extends StatefulWidget {
+  const _ReaderPage({
+    required this.bookmark,
+    required this.url,
+    required this.html,
+    required this.onSwipe,
+    required this.onReady,
+  });
+  final String html;
+  final ValueChanged<int> onSwipe;
+  final ValueChanged<bool> onReady;
 
   final Bookmark bookmark;
   final String url;
 
   @override
-  ConsumerState<_ReaderPage> createState() => _ReaderPageState();
+  State<_ReaderPage> createState() => _ReaderPageState();
 }
 
-class _ReaderPageState extends ConsumerState<_ReaderPage> {
-  WebViewController? _controller;
+class _ReaderPageState extends State<_ReaderPage> {
+  late final _controller = _build(widget.html);
 
   WebViewController _build(String html) {
     return WebViewController()
@@ -397,13 +449,16 @@ class _ReaderPageState extends ConsumerState<_ReaderPage> {
       ..setBackgroundColor(AppColors.background)
       ..setNavigationDelegate(
         NavigationDelegate(
+          onPageFinished: (_) {
+            if (mounted) widget.onReady(true);
+          },
           onNavigationRequest: (request) {
             final uri = Uri.tryParse(request.url);
             if (uri == null) return NavigationDecision.navigate;
             // Only the article itself loads here: web links open in the
             // browser, app links (mailto:, fb://…) in their app.
-            if (request.url.startsWith('http')) {
-              launchUrl(uri, mode: LaunchMode.externalApplication);
+            if (uri.isScheme('http') || uri.isScheme('https')) {
+              if (mounted) openExternalLink(context, request.url);
               return NavigationDecision.prevent;
             }
             if (opensInWebView(uri)) return NavigationDecision.navigate;
@@ -422,34 +477,11 @@ class _ReaderPageState extends ConsumerState<_ReaderPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final html = ref.watch(readerHtmlProvider(widget.bookmark.id));
-    return html.when(
-      loading: () => const Center(
-        child: SizedBox.square(
-          dimension: 24,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
-      ),
-      error: (e, _) => _Notice(
-        icon: Icons.cloud_off_rounded,
-        text: e is Failure ? e.message : 'Couldn’t load the article.',
-      ),
-      data: (content) {
-        if (content == null) {
-          return const _Notice(
-            icon: Icons.chrome_reader_mode_outlined,
-            text: 'No reader view for this page yet. Karakeep may still be '
-                'crawling it — switch to Browser from the title menu.',
-          );
-        }
-        return WebViewWidget(
-          controller: _controller ??= _build(content),
-          gestureRecognizers: _webPageGestures,
-        );
-      },
-    );
-  }
+  Widget build(BuildContext context) => ReelWebView(
+    controller: _controller,
+    onSwipe: widget.onSwipe,
+    reader: true,
+  );
 }
 
 /// Wraps Karakeep's article HTML in a black, readable page.
@@ -484,21 +516,42 @@ $body
 </body></html>''';
 }
 
-class _TextPage extends StatelessWidget {
-  const _TextPage({required this.text});
+class _TextPage extends StatefulWidget {
+  const _TextPage({required this.text, required this.onSwipe});
 
   final String text;
+  final ValueChanged<int> onSwipe;
 
   @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
+  State<_TextPage> createState() => _TextPageState();
+}
+
+class _TextPageState extends State<_TextPage> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ReelScroll(
+    edgesAt: (_) async => (
+      top: _scroll.position.extentBefore <= 1,
+      bottom: _scroll.position.extentAfter <= 1,
+    ),
+    onSwipe: widget.onSwipe,
+    child: SingleChildScrollView(
+      controller: _scroll,
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
       child: SelectableText(
-        text,
+        widget.text,
         style: const TextStyle(fontSize: 17, height: 1.6),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _PdfPage extends ConsumerWidget {

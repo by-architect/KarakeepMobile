@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7,6 +9,8 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/grouped_section.dart';
 import '../../auth/auth_providers.dart';
 import '../../bookmarks/domain/entities/sort_order.dart';
+import '../../bookmarks/domain/social_post.dart';
+import '../../bookmarks/presentation/open_bookmark.dart';
 import '../../bookmarks/presentation/viewmodels/home_feed_view_model.dart';
 import '../domain/settings_repository.dart';
 import '../settings_providers.dart';
@@ -125,15 +129,6 @@ class SettingsScreen extends ConsumerWidget {
                 activeTrackColor: AppColors.primary,
                 onChanged: vm.setConfirmDelete,
               ),
-              _Segmented<ViewerMode>(
-                label: 'In-app view',
-                value: state.viewerMode,
-                options: const {
-                  ViewerMode.browser: 'Browser',
-                  ViewerMode.reader: 'Reader',
-                },
-                onChanged: vm.setViewerMode,
-              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                 child: Column(
@@ -148,11 +143,11 @@ class SettingsScreen extends ConsumerWidget {
                         segments: const [
                           ButtonSegment(
                             value: LinkOpenMode.externalBrowser,
-                            label: Text('Browser app'),
+                            label: Text('Default app'),
                           ),
                           ButtonSegment(
                             value: LinkOpenMode.inAppBrowser,
-                            label: Text('In-app viewer'),
+                            label: Text('Reels'),
                           ),
                         ],
                         selected: {state.linkOpenMode},
@@ -161,6 +156,45 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
+              ),
+              ExpansionTile(
+                title: const Text('App defaults by website'),
+                children: [
+                  for (final site in SocialSite.values)
+                    ListTile(
+                      title: Text(site.label),
+                      subtitle: DropdownButton<LinkOpenMode?>(
+                        isExpanded: true,
+                        isDense: true,
+                        underline: const SizedBox.shrink(),
+                        value: state.siteDefaults[site],
+                        items: const [
+                          DropdownMenuItem(
+                            value: null,
+                            child: Text('Use general setting'),
+                          ),
+                          DropdownMenuItem(
+                            value: LinkOpenMode.inAppBrowser,
+                            child: Text('Reels'),
+                          ),
+                          DropdownMenuItem(
+                            value: LinkOpenMode.externalBrowser,
+                            child: Text('Default app'),
+                          ),
+                        ],
+                        onChanged: (mode) => vm.setSiteDefault(site, mode),
+                      ),
+                    ),
+                  if (Platform.isAndroid)
+                    ListTile(
+                      title: const Text('Open supported links in Linkstow'),
+                      subtitle: const Text(
+                        'Choose which links open here from other apps in Android settings.',
+                      ),
+                      trailing: const Icon(Icons.open_in_new_rounded),
+                      onTap: () => manageLinkDefaults(context),
+                    ),
+                ],
               ),
             ],
           ),
@@ -196,25 +230,9 @@ class SettingsScreen extends ConsumerWidget {
             label: 'Media and rotation',
             children: [
               SwitchListTile(
-                title: const Text('Reels mode'),
-                subtitle: const Text(
-                  'Swipe up for the next photo or video in list order. Swipe down to go back.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.mutedForeground,
-                  ),
-                ),
-                value: state.mediaLayout == MediaLayout.reels,
-                activeThumbColor: AppColors.foreground,
-                activeTrackColor: AppColors.primary,
-                onChanged: (enabled) => vm.setMediaLayout(
-                  enabled ? MediaLayout.reels : MediaLayout.automatic,
-                ),
-              ),
-              SwitchListTile(
                 title: const Text('Auto-archive seen reels'),
                 subtitle: const Text(
-                  'In Reels, archive a bookmark on your server when you swipe past its media.',
+                  'Silently archive a loaded bookmark when you swipe past it. The arrow buttons skip it without archiving.',
                   style: TextStyle(
                     fontSize: 13,
                     color: AppColors.mutedForeground,

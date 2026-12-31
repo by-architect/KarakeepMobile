@@ -77,12 +77,6 @@ typedef MediaLink = ({MediaSource source, Uri url});
 bool hasMediaLink(LinkContent link) =>
     (link.videoAssetId?.isNotEmpty ?? false) || mediaLink(link.url) != null;
 
-bool isReelCandidate(Bookmark bookmark) => switch (bookmark.content) {
-  LinkContent link => hasMediaLink(link),
-  AssetContent(assetType: AssetKind.image) => true,
-  _ => false,
-};
-
 MediaFile? documentDownload(BookmarkContent? content) {
   if (content case AssetContent(assetType: AssetKind.pdf, :final assetId)) {
     return MediaFile.pdfAsset(assetId);

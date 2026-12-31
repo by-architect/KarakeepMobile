@@ -12,7 +12,6 @@ import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../settings/presentation/settings_view_model.dart';
 import '../../domain/media_link.dart';
-import 'media_controls.dart';
 import 'playback_screen.dart';
 
 /// Plays directly from the network. No Karakeep headers are passed to the
@@ -22,13 +21,15 @@ class StreamPlayer extends ConsumerStatefulWidget {
     super.key,
     required this.url,
     required this.fallback,
-    this.reels = false,
+    required this.onToggleControls,
+    required this.controlsVisible,
     this.onReady,
   });
 
   final Uri url;
   final Widget fallback;
-  final bool reels;
+  final VoidCallback onToggleControls;
+  final bool controlsVisible;
   final VoidCallback? onReady;
 
   @override
@@ -72,22 +73,12 @@ class _StreamPlayerState extends ConsumerState<StreamPlayer> {
       await _controller.initialize();
       _timeout?.cancel();
       if (!mounted || _failed) return;
-      if (widget.reels) await _controller.setLooping(true);
+      await _controller.setLooping(true);
       if (mounted) await _controller.play();
       if (mounted && !_controller.value.hasError) widget.onReady?.call();
     } on Exception {
       _timeout?.cancel();
       _fail();
-    }
-  }
-
-  @override
-  void didUpdateWidget(StreamPlayer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.reels != oldWidget.reels && _controller.value.isInitialized) {
-      _controller.setLooping(widget.reels);
-      // Switching to Reels after the clip ended should start its first loop.
-      if (widget.reels && _controller.value.isCompleted) _controller.play();
     }
   }
 
@@ -122,7 +113,7 @@ class _StreamPlayerState extends ConsumerState<StreamPlayer> {
             Expanded(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: toggle,
+                onTap: widget.onToggleControls,
                 child: Stack(
                   alignment: Alignment.center,
                   fit: StackFit.expand,
@@ -135,7 +126,7 @@ class _StreamPlayerState extends ConsumerState<StreamPlayer> {
                     ),
                     if (video.isBuffering)
                       const Center(child: CircularProgressIndicator())
-                    else if (!video.isPlaying)
+                    else if (!video.isPlaying && widget.controlsVisible)
                       Center(
                         child: DecoratedBox(
                           decoration: const BoxDecoration(
@@ -157,40 +148,38 @@ class _StreamPlayerState extends ConsumerState<StreamPlayer> {
                 ),
               ),
             ),
-            Row(
-              children: [
-                IconButton(
-                  tooltip: video.isPlaying ? 'Pause' : 'Play',
-                  onPressed: toggle,
-                  icon: Icon(
-                    video.isPlaying
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
-                  ),
-                ),
-                Text(_clock(video.position)),
-                Expanded(
-                  child: VideoProgressIndicator(
-                    _controller,
-                    allowScrubbing: true,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 22,
-                    ),
-                    colors: const VideoProgressColors(
-                      playedColor: AppColors.primary,
-                      bufferedColor: AppColors.muted,
-                      backgroundColor: AppColors.popover,
+            if (widget.controlsVisible)
+              Row(
+                children: [
+                  IconButton(
+                    tooltip: video.isPlaying ? 'Pause' : 'Play',
+                    onPressed: toggle,
+                    icon: Icon(
+                      video.isPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
                     ),
                   ),
-                ),
-                Text(_clock(video.duration)),
-                if (!widget.reels)
-                  const VideoSoundButton()
-                else
+                  Text(_clock(video.position)),
+                  Expanded(
+                    child: VideoProgressIndicator(
+                      _controller,
+                      allowScrubbing: true,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 22,
+                      ),
+                      colors: const VideoProgressColors(
+                        playedColor: AppColors.primary,
+                        bufferedColor: AppColors.muted,
+                        backgroundColor: AppColors.popover,
+                      ),
+                    ),
+                  ),
+                  Text(_clock(video.duration)),
                   const SizedBox(width: 16),
-              ],
-            ),
+                ],
+              ),
           ],
         );
       },
@@ -251,7 +240,11 @@ window.addEventListener('message', event => {
   let data;
   try { data = JSON.parse(event.data); } catch { return; }
   if (data?.event === 'onReady') window.linkstowSettings(muted);
-  const state = data?.event === 'onError' ? -1 : data?.info?.playerState;
+  if (data?.event === 'onError') {
+    LinkstowPlayback.postMessage('unavailable');
+    return;
+  }
+  const state = data?.info?.playerState;
   if (typeof state === 'number' && state !== lastState) {
     lastState = state;
     LinkstowPlayback.postMessage(state === 1 ? 'playing' : 'paused');
@@ -264,7 +257,10 @@ window.addEventListener('message', event => {
     lastMuted = soundOff;
   }
 });
-frame.addEventListener('load', () => send({event: 'listening'}));
+frame.addEventListener('load', () => {
+  send({event: 'listening'});
+  send({event: 'command', func: 'addEventListener', args: ['onError']});
+});
 </script>''';
 
 /// Reels may be assembled from many segments into a page-local blob. Keep
@@ -304,7 +300,8 @@ String focusVideoScript({required bool muted, required bool loop}) =>
   video.dataset.linkstow = '';
   video.controls = true;
   video.playsInline = true;
-  window.linkstowSettings = (value, repeat) => {
+  window.linkstowSettings = (value, repeat, controls = true) => {
+    video.controls = controls;
     video.loop = repeat;
     video.muted = value;
     if (!value && !video.volume) video.volume = 1;
@@ -346,7 +343,8 @@ class EmbeddedPlayer extends ConsumerStatefulWidget {
     required this.onVideoSource,
     required this.fallback,
     this.onReady,
-    this.reels = false,
+    required this.onToggleControls,
+    required this.controlsVisible,
   });
 
   final Uri url;
@@ -354,7 +352,8 @@ class EmbeddedPlayer extends ConsumerStatefulWidget {
   final ValueChanged<Uri> onVideoSource;
   final Widget fallback;
   final VoidCallback? onReady;
-  final bool reels;
+  final VoidCallback onToggleControls;
+  final bool controlsVisible;
 
   @override
   ConsumerState<EmbeddedPlayer> createState() => _EmbeddedPlayerState();
@@ -405,14 +404,14 @@ class _EmbeddedPlayerState extends ConsumerState<EmbeddedPlayer> {
   @override
   void didUpdateWidget(EmbeddedPlayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.reels != widget.reels) _applySettings();
+    if (oldWidget.controlsVisible != widget.controlsVisible) _applySettings();
   }
 
   Future<void> _applySettings() async {
     if (_loading || _failed) return;
     try {
       await _controller.runJavaScript(
-        'window.linkstowSettings?.($_muted, ${widget.reels});',
+        'window.linkstowSettings?.($_muted, true, ${widget.controlsVisible});',
       );
     } on PlatformException {
       // The page may have removed its player.
@@ -422,6 +421,8 @@ class _EmbeddedPlayerState extends ConsumerState<EmbeddedPlayer> {
   void _onPlayback(JavaScriptMessage event) {
     if (!mounted || _failed) return;
     switch (event.message) {
+      case 'unavailable':
+        if (!widget.isolateVideo) _fail();
       case 'playing':
       case 'paused':
         _screen.playing = event.message == 'playing';
@@ -449,7 +450,7 @@ class _EmbeddedPlayerState extends ConsumerState<EmbeddedPlayer> {
       if (!mounted || _failed) return;
       try {
         final result = await _controller.runJavaScriptReturningResult(
-          focusVideoScript(muted: _muted, loop: widget.reels),
+          focusVideoScript(muted: _muted, loop: true),
         );
         if (!mounted || _failed) return;
         if (result == true || (result is String && result != 'false')) {
@@ -561,11 +562,17 @@ class _EmbeddedPlayerState extends ConsumerState<EmbeddedPlayer> {
             ..start(),
           child: WebViewWidget(controller: _controller),
         ),
-        if (!_loading && !widget.reels)
-          const Positioned(
-            right: 8,
-            bottom: 96,
-            child: VideoSoundButton(overlay: true),
+        // Leave the provider's timeline and buttons at the edges interactive.
+        if (!_loading)
+          Center(
+            child: FractionallySizedBox(
+              widthFactor: widget.controlsVisible ? .58 : 1,
+              heightFactor: widget.controlsVisible ? .48 : 1,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onToggleControls,
+              ),
+            ),
           ),
         if (_loading)
           const ColoredBox(

@@ -17,7 +17,6 @@ class MediaDownloadButton extends StatelessWidget {
     this.item,
     this.inGallery = false,
     required this.title,
-    required this.fullscreen,
   });
 
   final MediaFile? file;
@@ -25,7 +24,6 @@ class MediaDownloadButton extends StatelessWidget {
   final MediaItem? item;
   final bool inGallery;
   final String? title;
-  final bool fullscreen;
 
   @override
   Widget build(BuildContext context) {
@@ -49,13 +47,7 @@ class MediaDownloadButton extends StatelessWidget {
     }
 
     const icon = Icon(Icons.download_rounded);
-    return fullscreen
-        ? IconButton.filledTonal(
-            tooltip: 'Download',
-            icon: icon,
-            onPressed: start,
-          )
-        : IconButton(tooltip: 'Download', icon: icon, onPressed: start);
+    return IconButton(tooltip: 'Download', icon: icon, onPressed: start);
   }
 }
 

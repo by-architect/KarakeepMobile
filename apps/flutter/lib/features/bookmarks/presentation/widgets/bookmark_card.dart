@@ -8,10 +8,18 @@ import 'bookmark_image.dart';
 /// A bookmark as a link-preview card: banner, title, description, source and
 /// tags — the layout Karakeep's own clients use.
 class BookmarkCard extends StatelessWidget {
-  const BookmarkCard({super.key, required this.bookmark, this.onTap});
+  const BookmarkCard({
+    super.key,
+    required this.bookmark,
+    this.onTap,
+    this.onLongPress,
+    this.selected,
+  });
 
   final Bookmark bookmark;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final bool? selected;
 
   @override
   Widget build(BuildContext context) {
@@ -25,64 +33,90 @@ class BookmarkCard extends StatelessWidget {
     final isTextNote = content is TextContent;
 
     return Material(
-      color: AppColors.card,
+      color: selected == true
+          ? AppColors.primary.withValues(alpha: .22)
+          : AppColors.card,
       borderRadius: BorderRadius.circular(AppRadii.card),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        onLongPress: onLongPress,
+        child: Row(
           children: [
-            if (image != null)
-              AspectRatio(
-                aspectRatio: 1.91, // Open Graph image ratio
-                child: BookmarkImage(image: image),
-              )
-            else if (content case AssetContent(assetType: AssetKind.pdf))
-              const _PdfBanner(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            if (selected != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 12),
+                child: Icon(
+                  selected!
+                      ? Icons.check_circle_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  color: selected!
+                      ? AppColors.primary
+                      : AppColors.mutedForeground,
+                ),
+              ),
+            Expanded(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (!isTextNote)
-                    Text(
-                      bookmark.displayTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        height: 1.3,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.foreground,
-                      ),
+                  if (image != null)
+                    AspectRatio(
+                      aspectRatio: 1.91, // Open Graph image ratio
+                      child: BookmarkImage(image: image),
+                    )
+                  else if (content case AssetContent(assetType: AssetKind.pdf))
+                    const _PdfBanner(),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (!isTextNote ||
+                            bookmark.title?.trim().isNotEmpty == true)
+                          Text(
+                            bookmark.displayTitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              height: 1.3,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.foreground,
+                            ),
+                          ),
+                        if (description != null &&
+                            description.trim().isNotEmpty) ...[
+                          if (isTextNote)
+                            Text(
+                              description.trim(),
+                              maxLines: 6,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                height: 1.35,
+                                color: AppColors.foreground,
+                              ),
+                            )
+                          else ...[
+                            const SizedBox(height: 4),
+                            IgnorePointer(
+                              ignoring: selected != null,
+                              child: _LinkDescription(
+                                key: ValueKey(bookmark.id),
+                                text: description.trim(),
+                              ),
+                            ),
+                          ],
+                        ],
+                        if (bookmark.tags.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          _Tags(tags: bookmark.tags),
+                        ],
+                        const SizedBox(height: 10),
+                        _MetaRow(bookmark: bookmark),
+                      ],
                     ),
-                  if (description != null && description.trim().isNotEmpty) ...[
-                    if (isTextNote)
-                      Text(
-                        description.trim(),
-                        maxLines: 6,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          height: 1.35,
-                          color: AppColors.foreground,
-                        ),
-                      )
-                    else ...[
-                      const SizedBox(height: 4),
-                      _LinkDescription(
-                        key: ValueKey(bookmark.id),
-                        text: description.trim(),
-                      ),
-                    ],
-                  ],
-                  if (bookmark.tags.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    _Tags(tags: bookmark.tags),
-                  ],
-                  const SizedBox(height: 10),
-                  _MetaRow(bookmark: bookmark),
+                  ),
                 ],
               ),
             ),
@@ -175,14 +209,14 @@ class _MetaRow extends StatelessWidget {
     final content = bookmark.content;
     final (Widget leading, String source) = switch (content) {
       LinkContent(:final favicon, :final domain) => (
-          _Favicon(url: favicon),
-          domain,
-        ),
+        _Favicon(url: favicon),
+        domain,
+      ),
       TextContent() => (const _MetaIcon(Icons.notes_rounded), 'Note'),
       AssetContent(assetType: AssetKind.pdf) => (
-          const _MetaIcon(Icons.picture_as_pdf_outlined),
-          'PDF',
-        ),
+        const _MetaIcon(Icons.picture_as_pdf_outlined),
+        'PDF',
+      ),
       AssetContent() => (const _MetaIcon(Icons.image_outlined), 'Image'),
       UnknownContent() => (const _MetaIcon(Icons.bookmark_outline), ''),
     };

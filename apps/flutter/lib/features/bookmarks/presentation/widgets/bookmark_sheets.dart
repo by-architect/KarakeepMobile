@@ -12,15 +12,21 @@ import '../viewmodels/lists_nav_view_model.dart';
 import 'create_list_tag.dart';
 
 /// Asks before deleting. Deleting can't be undone on the server.
-Future<bool> confirmDelete(BuildContext context, Bookmark bookmark) async {
+Future<bool> confirmDelete(
+  BuildContext context,
+  Bookmark bookmark, {
+  int count = 1,
+}) async {
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       backgroundColor: AppColors.popover,
-      title: const Text('Delete bookmark?'),
+      title: Text(count == 1 ? 'Delete bookmark?' : 'Delete $count bookmarks?'),
       content: Text(
-        '“${bookmark.displayTitle}” will be deleted from your Karakeep '
-        'server. This can’t be undone.',
+        count > 1
+            ? 'This deletes all $count bookmarks from your server, including every list and tag.'
+            : '“${bookmark.displayTitle}” will be deleted from your Karakeep '
+                  'server. This can’t be undone.',
       ),
       actions: [
         TextButton(

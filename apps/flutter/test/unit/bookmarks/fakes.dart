@@ -282,8 +282,44 @@ class FakeBookmarksRepository implements BookmarksRepository {
   @override
   Future<Bookmark> getBookmark(String id) async => _find(id);
 
+  final articles = <String, String>{};
+  final readerRequests = <String>[];
+
   @override
-  Future<String?> getReaderHtml(String id) async => '<p>Reader $id</p>';
+  Future<String?> getReaderHtml(String id) async {
+    readerRequests.add(id);
+    _check(id);
+    return articles[id];
+  }
+
+  @override
+  Future<Bookmark> editBookmark(
+    String id, {
+    String? title,
+    String? note,
+    String? url,
+    String? text,
+  }) async {
+    _check(id);
+    _updateEverywhere(
+      id,
+      (b) => Bookmark(
+        id: id,
+        createdAt: b.createdAt,
+        archived: b.archived,
+        favourited: b.favourited,
+        tags: b.tags,
+        title: title == '' ? null : title ?? b.title,
+        note: note ?? b.note,
+        content: url != null
+            ? LinkContent(url: url)
+            : text != null
+            ? TextContent(text: text)
+            : b.content,
+      ),
+    );
+    return _find(id);
+  }
 
   final created = <Bookmark>[];
 
@@ -324,7 +360,11 @@ class FakeBookmarksRepository implements BookmarksRepository {
   }
 
   @override
-  Future<Bookmark> createImage(String path, String fileName) async {
+  Future<Bookmark> createAsset(
+    String path,
+    String fileName,
+    AssetKind kind,
+  ) async {
     if (failure != null) throw failure!;
     return _create(
       (id) => Bookmark(
@@ -332,7 +372,7 @@ class FakeBookmarksRepository implements BookmarksRepository {
         createdAt: DateTime.utc(2026, 10, 1),
         content: AssetContent(
           assetId: 'asset-$id',
-          assetType: AssetKind.image,
+          assetType: kind,
           fileName: fileName,
         ),
       ),

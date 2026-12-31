@@ -1,14 +1,13 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/downloads/download_preferences.dart';
+import '../../bookmarks/domain/social_post.dart';
 import '../domain/settings_repository.dart';
 
 class SettingsLocalDataSource implements SettingsRepository {
   const SettingsLocalDataSource(this._prefs);
 
   static const _linkOpenModeKey = 'settings.linkOpenMode';
-  static const _viewerModeKey = 'settings.viewerMode';
-  static const _mediaLayoutKey = 'settings.mediaLayout';
   static const _videoMutedKey = 'settings.videoMuted';
   static const _autoArchiveReelsKey = 'settings.autoArchiveReels';
   static const _orientationKey = 'settings.orientation';
@@ -18,16 +17,6 @@ class SettingsLocalDataSource implements SettingsRepository {
   static const _downloadsKey = 'settings.downloads';
 
   final SharedPreferencesWithCache _prefs;
-
-  /// Record the first layout before the home screen writes any preferences.
-  /// Existing installs without a layout used the automatic player.
-  Future<void> initializeMediaLayout() async {
-    if (_prefs.containsKey(_mediaLayoutKey)) return;
-    final existing = _prefs.keys.any(
-      (key) => key.startsWith('home.') || key.startsWith('settings.'),
-    );
-    await setMediaLayout(existing ? MediaLayout.automatic : MediaLayout.reels);
-  }
 
   @override
   LinkOpenMode get linkOpenMode {
@@ -41,20 +30,21 @@ class SettingsLocalDataSource implements SettingsRepository {
       _prefs.setString(_linkOpenModeKey, mode.name);
 
   @override
-  ViewerMode get viewerMode =>
-      _read(_viewerModeKey, ViewerMode.values, ViewerMode.browser);
+  Map<SocialSite, LinkOpenMode> get siteDefaults {
+    final saved = _prefs.getStringList('settings.siteDefaults') ?? const [];
+    return {
+      for (final site in SocialSite.values)
+        for (final mode in LinkOpenMode.values)
+          if (saved.contains('${site.name}.${mode.name}')) site: mode,
+    };
+  }
 
   @override
-  Future<void> setViewerMode(ViewerMode mode) =>
-      _prefs.setString(_viewerModeKey, mode.name);
-
-  @override
-  MediaLayout get mediaLayout =>
-      _read(_mediaLayoutKey, MediaLayout.values, MediaLayout.reels);
-
-  @override
-  Future<void> setMediaLayout(MediaLayout layout) =>
-      _prefs.setString(_mediaLayoutKey, layout.name);
+  Future<void> setSiteDefaults(Map<SocialSite, LinkOpenMode> defaults) =>
+      _prefs.setStringList('settings.siteDefaults', [
+        for (final entry in defaults.entries)
+          '${entry.key.name}.${entry.value.name}',
+      ]);
 
   @override
   bool get videoMuted => _prefs.getBool(_videoMutedKey) ?? false;

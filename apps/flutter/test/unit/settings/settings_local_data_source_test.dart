@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:linkstow/core/downloads/download_preferences.dart';
+import 'package:linkstow/features/bookmarks/domain/social_post.dart';
 import 'package:linkstow/features/settings/data/settings_local_data_source.dart';
 import 'package:linkstow/features/settings/domain/settings_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,9 +12,7 @@ void main() {
     final prefs = await SharedPreferencesWithCache.create(
       cacheOptions: const SharedPreferencesWithCacheOptions(),
     );
-    final settings = SettingsLocalDataSource(prefs);
-    await settings.initializeMediaLayout();
-    return settings;
+    return SettingsLocalDataSource(prefs);
   }
 
   setUp(() {
@@ -21,36 +20,19 @@ void main() {
         InMemorySharedPreferencesAsync.empty();
   });
 
-  test(
-    'defaults: in-app viewer, browser view, archive → / favorite ←',
-    () async {
-      final s = await launch();
-      expect(s.linkOpenMode, LinkOpenMode.inAppBrowser);
-      expect(s.viewerMode, ViewerMode.browser);
-      expect(s.mediaLayout, MediaLayout.reels);
-      expect(s.videoMuted, isFalse);
-      expect(s.autoArchiveReels, isFalse);
-      expect(s.orientation, OrientationMode.system);
-      expect(s.swipeRight, SwipeAction.archive);
-      expect(s.swipeLeft, SwipeAction.favourite);
-    },
-  );
-
-  test('upgrades keep the old default and every explicit layout', () async {
-    await SharedPreferencesAsync().setString('home.sort', 'title');
-    final settings = await launch();
-    expect(settings.mediaLayout, MediaLayout.automatic);
-    for (final layout in MediaLayout.values) {
-      await settings.setMediaLayout(layout);
-      expect((await launch()).mediaLayout, layout);
-    }
+  test('defaults: Reels, archive → / favorite ←', () async {
+    final s = await launch();
+    expect(s.linkOpenMode, LinkOpenMode.inAppBrowser);
+    expect(s.videoMuted, isFalse);
+    expect(s.autoArchiveReels, isFalse);
+    expect(s.orientation, OrientationMode.system);
+    expect(s.swipeRight, SwipeAction.archive);
+    expect(s.swipeLeft, SwipeAction.favourite);
   });
 
   test('choices survive a relaunch', () async {
     final first = await launch();
     await first.setLinkOpenMode(LinkOpenMode.externalBrowser);
-    await first.setViewerMode(ViewerMode.reader);
-    await first.setMediaLayout(MediaLayout.reels);
     await first.setVideoMuted(true);
     await first.setAutoArchiveReels(true);
     await first.setOrientation(OrientationMode.landscape);
@@ -59,8 +41,6 @@ void main() {
 
     final second = await launch();
     expect(second.linkOpenMode, LinkOpenMode.externalBrowser);
-    expect(second.viewerMode, ViewerMode.reader);
-    expect(second.mediaLayout, MediaLayout.reels);
     expect(second.videoMuted, isTrue);
     await second.setVideoMuted(false);
     expect((await launch()).videoMuted, isFalse);
@@ -69,6 +49,32 @@ void main() {
     expect(second.swipeRight, SwipeAction.delete);
     expect(second.swipeLeft, SwipeAction.none);
   });
+
+  test(
+    'app choices are remembered and match only the requested domains',
+    () async {
+      final settings = await launch();
+      expect(settings.siteDefaults, isEmpty);
+      const overrides = {
+        SocialSite.instagram: LinkOpenMode.externalBrowser,
+        SocialSite.youtube: LinkOpenMode.inAppBrowser,
+      };
+      await settings.setSiteDefaults(overrides);
+      expect((await launch()).siteDefaults, overrides);
+      expect(
+        SocialSite.fromUrl('https://www.instagram.com/path'),
+        SocialSite.instagram,
+      );
+      expect(
+        SocialSite.fromUrl('https://m.facebook.com/'),
+        SocialSite.facebook,
+      );
+      expect(SocialSite.fromUrl('https://youtu.be/x'), SocialSite.youtube);
+      expect(SocialSite.fromUrl('https://v.redd.it/a'), SocialSite.reddit);
+      expect(SocialSite.fromUrl('https://notreddit.com/'), isNull);
+      expect(SocialSite.fromUrl('https://youtube.com.example.com/'), isNull);
+    },
+  );
 
   test('auto-remove is opt-in and remembered separately per account', () async {
     final first = await launch();

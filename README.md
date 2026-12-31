@@ -48,25 +48,21 @@ Karakeep Cloud) and read, sort and clean up your bookmarks from your phone.
   account on this device.
 
 **Read**
-- In-app viewer: the live page or Karakeep's saved **Reader** article
-- Full-screen playback for public Facebook and Instagram reels, YouTube
-  videos and Shorts, Reddit videos, direct video links and videos saved
-  by Karakeep
-- Swipe through photos in supported Instagram and Reddit galleries and
-  pinch to zoom
+- Open any bookmark in **Reels** and swipe vertically through the list or search results
+- Watch supported Facebook and Instagram reels, YouTube videos and Shorts,
+  Reddit videos, direct video links and videos saved by Karakeep
+- Read saved articles and RSS posts in **Reader**, or open the live **Website**
+- Swipe sideways through galleries and pinch photos to zoom
 - Download individual photos, videos and PDFs to a folder you choose
-- Browse photos and videos in **Reels** with optional auto-archive
-- Remember your preferred view and lock the app in portrait or landscape
-- Swipe left/right for the next/previous bookmark
-- Toolbar: lists, favorite, share, open in browser, archive, delete, tags,
-  copy link
-- Archiving while archived items are hidden moves straight to the next one
+- Choose which links go to the phone's default app
 
 **Act fast**
+- Long-press a card to edit a bookmark or select several for one action
+- Share links, text, photos and PDFs to Linkstow from other Android apps
 - Swipe actions on cards — pick what right and left swipes do: favorite,
   archive, add to list, add tag, delete
-- Undo on every action; deletes are only sent to the server once the Undo
-  window has passed
+- Undo a manual archive, favorite change or deletion. Linkstow waits for
+  the Undo window to close before deleting anything on your server.
 - Optional "Ask before deleting"
 - Optional removal of bookmarks for deleted social posts, with separate
   switches for lists, tags and archived bookmarks
@@ -179,52 +175,53 @@ tag leaves that list or tag unchanged. To pause, edit or remove a feed,
 open **Settings → RSS Feeds** in Karakeep on the web. Deleting a smart
 list alone leaves the subscription active.
 
-### Watching videos and viewing photos
+### Reading and watching in Reels
 
-With **In-app viewer** and **Browser** selected, Linkstow checks for media
-when you open a bookmark. It uses Karakeep's saved video when available.
-Otherwise it streams from the site. Direct image links open as photos.
+Tap a card to open **Reels** at that bookmark. Linkstow tries supported
+photos and videos first. For links without playable media, it looks for
+readable text saved by Karakeep, including posts from RSS feeds. If there
+is no saved article, it opens the live website.
 
-The screen stays awake while a video plays. The speaker button mutes or
-unmutes the player. Linkstow remembers your choice on this device.
+Tap the view button at the top to choose **Media**, **Reader** or
+**Website**. You can also swipe sideways on the button. The choice applies
+to this bookmark. Each new bookmark opens in its own best available view.
 
-Swipe or tap the arrows to move between pictures in a gallery. Pinch to
-zoom in, then drag to move around that picture. Zoom back out to swipe to
-the next one. In a mixed gallery, only the current video plays.
+Swipe up for the next bookmark or down for the previous one. On an article,
+note or website, scroll to the bottom first, then swipe up again. The same
+rule applies at the top and inside scrolling sections of websites. Use the
+up and down arrows to skip from anywhere. **Back** returns to your list
+or search. The trash button at the top deletes the current bookmark.
 
-Tap **Exit full screen** to see the bookmark actions. Tap the title to
-choose **Media**, **Browser** for the original post or **Reader** for the
-saved article. Some sites require sign-in or restrict playback. If a post
-cannot be shown as media, use **View original** or **Open in browser**.
+Tap the center of a video or photo to hide the controls. Tap again to show
+them. Swipe sideways in a gallery, pinch to zoom and drag to pan. Zoom back
+out to switch pictures. The screen stays awake during playback. Linkstow
+remembers the speaker setting and keeps your rotation choice until you
+close Reels.
 
-### Reels and orientation
+**Settings → Media and rotation → Auto-archive seen reels** starts off.
+When enabled, it silently archives a loaded item after you swipe to
+another bookmark. An error still appears if the server rejects the change.
+Using the arrows, switching views or closing Reels skips auto-archive.
 
-New installs open photos and videos in **Reels**. Tap the arrow next to
-the full-screen button, or hold the button, to choose **Standard view**,
-**Full screen** or **Reels**. Linkstow remembers the choice. You can also
-switch Reels on or off in **Settings → Media and rotation**.
+### Editing and selecting bookmarks
 
-Reels starts on the bookmark you tapped and follows the order of your
-list or search results. Swipe **up** for the next photo or video and
-**down** for the previous one. Swipe sideways within a gallery. Press
-**Back** once to return to the list or search results.
+Long-press a card in a list or search. Tap the pencil to edit its title,
+note, web address or text. To work on several bookmarks, tap more cards
+or use **Select all loaded**. The bottom buttons let you archive, favorite,
+add to a list, tag or delete the selection. Press **Back** to cancel.
 
-Use the buttons on the right to add the current bookmark to a list,
-favorite it, archive it, change tags or share. **More** holds the
-remaining actions.
+### Choosing apps and sharing on Android
 
-**Auto-archive seen reels** is off by default. Turn it on in Settings to
-archive the previous bookmark on your server when you swipe past loaded
-media to another reel. Tap **Undo** to restore it. Zooming, moving between
-gallery items and closing the viewer leave the bookmark unchanged.
+**Settings → Open links in** chooses between **Reels** and the phone's
+**Default app**. Under **App defaults by website**, set a separate choice
+for Instagram, Facebook, Reddit or YouTube. **Open supported links in
+Linkstow** opens Android's settings for links from other apps. Opening
+one of these links previews it in Reels. Tap the bookmark button to save it.
 
-The speaker button stays at the bottom right while watching a video.
-For YouTube, bookmark actions sit below the player in portrait and beside
-it in landscape. Tap a caption with a description to read it in full.
-
-Tap the rotation button to switch between portrait and landscape. The
-viewer keeps that orientation as you swipe between bookmarks. Closing the
-viewer restores the app’s **System**, **Portrait** or **Landscape** setting.
+To add something from another app, choose **Share → Linkstow**. Review
+the links, note, images or PDFs, pick a list if you like, then tap **Save**.
+You can save a caption as a note or save the links in it separately.
+Each shared file can be up to 100 MB. Your server may set a lower limit.
 
 ### Downloading media
 
@@ -311,9 +308,8 @@ scripts/verify.sh one entry point for CI and local checks
 
 ## Roadmap
 
-Ideas, roughly in order: save from the Android share sheet, highlights,
-editing notes and titles, offline reading, multiple accounts, editing and
-pausing RSS subscriptions, and a light theme.
+Future ideas include highlights, offline reading, multiple accounts,
+editing and pausing RSS subscriptions, and a light theme.
 
 ## Contributing
 

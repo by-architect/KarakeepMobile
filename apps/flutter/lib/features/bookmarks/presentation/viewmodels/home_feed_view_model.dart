@@ -43,6 +43,8 @@ class HomeFeedViewModel extends Notifier<HomeFeedState>
 
   // ── BookmarkFeedHost ──────────────────────────────────────────────────
 
+  BookmarkScope get scope => state.scope;
+
   @override
   List<Bookmark> get items => state.bookmarks;
 

@@ -26,13 +26,8 @@ Future<void> favouriteWithUndo(
     showUndoSnackBar(
       messenger,
       after.favourited ? 'Added to favorites' : 'Removed from favorites',
-      onUndo: () => _run(
-        messenger,
-        () async {
-          host.restore(after, index); // back in the feed if it had left
-          await actions.toggleFavourite(host, after);
-        },
-      ),
+      onUndo: () =>
+          _run(messenger, () => actions.undoFavourite(host, bookmark, index)),
     );
   } on Failure catch (f) {
     _fail(messenger, f);
@@ -47,12 +42,14 @@ Future<void> archiveWithUndo(
   BookmarkFeedHost host,
   Bookmark bookmark, {
   VoidCallback? onUndo,
+  bool silent = false,
 }) async {
   final actions = ref.read(bookmarkActionsProvider);
   final messenger = ScaffoldMessenger.of(context);
   final index = host.indexOf(bookmark.id);
   try {
     final after = await actions.toggleArchive(host, bookmark);
+    if (silent) return;
     showUndoSnackBar(
       messenger,
       after.archived ? 'Archived' : 'Unarchived',

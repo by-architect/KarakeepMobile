@@ -27,18 +27,22 @@ class BookmarkMediaView extends StatelessWidget {
     super.key,
     required this.media,
     required this.onSelection,
-    this.singlePhotoPages,
-    this.reelPages,
+    required this.reelPages,
+    required this.onToggleControls,
+    required this.controlsVisible,
     this.onReady,
+    this.onUnavailable,
     required this.onRetry,
     required this.onOriginal,
   });
 
   final AsyncValue<List<MediaItem>> media;
   final void Function(MediaItem item, MediaFile? file) onSelection;
-  final PageController? singlePhotoPages;
-  final PageController? reelPages;
+  final PageController reelPages;
+  final VoidCallback onToggleControls;
+  final bool controlsVisible;
   final VoidCallback? onReady;
+  final VoidCallback? onUnavailable;
   final VoidCallback onRetry;
   final VoidCallback? onOriginal;
 
@@ -47,43 +51,56 @@ class BookmarkMediaView extends StatelessWidget {
     if (media.isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
-    final fallback = Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            const Icon(
-              Icons.broken_image_outlined,
-              color: AppColors.muted,
-              size: 40,
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Couldn’t load this media.',
-              textAlign: TextAlign.center,
-            ),
-            Wrap(
-              alignment: WrapAlignment.center,
-              children: [
-                TextButton(onPressed: onRetry, child: const Text('Try again')),
-                if (onOriginal != null)
-                  TextButton(
-                    onPressed: onOriginal,
-                    child: const Text('View original'),
+    final fallback = onUnavailable != null
+        ? Builder(
+            builder: (context) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (context.mounted) onUnavailable!();
+              });
+              return const Center(child: CircularProgressIndicator());
+            },
+          )
+        : Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.broken_image_outlined,
+                    color: AppColors.muted,
+                    size: 40,
                   ),
-              ],
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Couldn’t load this media.',
+                    textAlign: TextAlign.center,
+                  ),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    children: [
+                      TextButton(
+                        onPressed: onRetry,
+                        child: const Text('Try again'),
+                      ),
+                      if (onOriginal != null)
+                        TextButton(
+                          onPressed: onOriginal,
+                          child: const Text('View original'),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
-      ),
-    );
+          );
     final items = media.value;
     if (items == null || items.isEmpty) return fallback;
     return _Gallery(
       key: ObjectKey(items),
       items: items,
       onSelection: onSelection,
-      singlePhotoPages: singlePhotoPages,
+      onToggleControls: onToggleControls,
+      controlsVisible: controlsVisible,
       reelPages: reelPages,
       onReady: onReady,
       fallback: fallback,
@@ -96,7 +113,8 @@ class _Gallery extends StatefulWidget {
     super.key,
     required this.items,
     required this.onSelection,
-    required this.singlePhotoPages,
+    required this.onToggleControls,
+    required this.controlsVisible,
     required this.reelPages,
     required this.onReady,
     required this.fallback,
@@ -104,8 +122,9 @@ class _Gallery extends StatefulWidget {
 
   final List<MediaItem> items;
   final void Function(MediaItem item, MediaFile? file) onSelection;
-  final PageController? singlePhotoPages;
-  final PageController? reelPages;
+  final PageController reelPages;
+  final VoidCallback onToggleControls;
+  final bool controlsVisible;
   final VoidCallback? onReady;
   final Widget fallback;
 
@@ -141,17 +160,21 @@ class _GalleryState extends State<_Gallery> with AutomaticKeepAliveClientMixin {
     }
 
     if (item.kind == MediaKind.photo) {
-      return _Photo(
-        pages: widget.items.length > 1 ? _pages : widget.singlePhotoPages,
-        reelPages: widget.reelPages,
-        child: Center(
-          child: BookmarkImage(
-            image: item.assetId == null
-                ? ExternalImage(item.url.toString())
-                : ServerImage(item.assetId!),
-            onReady: ready,
-            fit: BoxFit.contain,
-            fallback: widget.fallback,
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onToggleControls,
+        child: _Photo(
+          pages: widget.items.length > 1 ? _pages : null,
+          reelPages: widget.reelPages,
+          child: Center(
+            child: BookmarkImage(
+              image: item.assetId == null
+                  ? ExternalImage(item.url.toString())
+                  : ServerImage(item.assetId!),
+              onReady: ready,
+              fit: BoxFit.contain,
+              fallback: widget.fallback,
+            ),
           ),
         ),
       );
@@ -161,13 +184,15 @@ class _GalleryState extends State<_Gallery> with AutomaticKeepAliveClientMixin {
         ? StreamPlayer(
             url: item.url,
             fallback: widget.fallback,
-            reels: widget.reelPages != null,
+            onToggleControls: widget.onToggleControls,
+            controlsVisible: widget.controlsVisible,
             onReady: ready,
           )
         : EmbeddedPlayer(
             url: item.url,
             isolateVideo: !item.usesFrame,
-            reels: widget.reelPages != null,
+            onToggleControls: widget.onToggleControls,
+            controlsVisible: widget.controlsVisible,
             onReady: ready,
             onVideoSource: (url) {
               if (mounted && index == _index) {
@@ -200,22 +225,26 @@ class _GalleryState extends State<_Gallery> with AutomaticKeepAliveClientMixin {
             itemBuilder: (_, index) => _item(index),
           ),
         ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            IconButton(
-              tooltip: 'Previous item',
-              onPressed: _index > 0 ? () => _goTo(_index - 1) : null,
-              icon: const Icon(Icons.chevron_left_rounded),
-            ),
-            Semantics(liveRegion: true, child: Text('${_index + 1} / $count')),
-            IconButton(
-              tooltip: 'Next item',
-              onPressed: _index < count - 1 ? () => _goTo(_index + 1) : null,
-              icon: const Icon(Icons.chevron_right_rounded),
-            ),
-          ],
-        ),
+        if (widget.controlsVisible)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              IconButton(
+                tooltip: 'Previous item',
+                onPressed: _index > 0 ? () => _goTo(_index - 1) : null,
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              Semantics(
+                liveRegion: true,
+                child: Text('Item ${_index + 1} / $count'),
+              ),
+              IconButton(
+                tooltip: 'Next item',
+                onPressed: _index < count - 1 ? () => _goTo(_index + 1) : null,
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+            ],
+          ),
       ],
     );
   }
@@ -232,7 +261,7 @@ class _Photo extends StatefulWidget {
   });
 
   final PageController? pages;
-  final PageController? reelPages;
+  final PageController reelPages;
   final Widget child;
 
   @override
@@ -260,8 +289,7 @@ class _PhotoState extends State<_Photo> {
       maxScale: 5,
       onInteractionStart: (details) {
         _start =
-            (widget.pages != null || widget.reelPages != null) &&
-                details.pointerCount == 1 &&
+            details.pointerCount == 1 &&
                 _transform.value.getMaxScaleOnAxis() <= 1.001
             ? details.focalPoint
             : null;

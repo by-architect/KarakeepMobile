@@ -1,27 +1,15 @@
 import '../../../core/downloads/download_preferences.dart';
+import '../../bookmarks/domain/social_post.dart';
 
 /// How tapping a bookmark opens its link.
 enum LinkOpenMode {
-  /// The phone's default browser app.
+  /// The phone’s default app for the link.
   externalBrowser,
 
   /// The app's own viewer, with bookmark actions and swipe between items.
   /// (Name kept for saved preferences.)
   inAppBrowser,
 }
-
-/// What the in-app viewer shows for a link.
-enum ViewerMode {
-  /// The live page.
-  browser,
-
-  /// Karakeep's saved, cleaned-up article.
-  reader,
-}
-
-/// New installs use Reels. Automatic opens single videos full screen and
-/// photos and galleries with the toolbar.
-enum MediaLayout { automatic, standard, fullScreen, reels }
 
 enum OrientationMode { system, portrait, landscape }
 
@@ -36,11 +24,8 @@ abstract interface class SettingsRepository {
   LinkOpenMode get linkOpenMode;
   Future<void> setLinkOpenMode(LinkOpenMode mode);
 
-  ViewerMode get viewerMode;
-  Future<void> setViewerMode(ViewerMode mode);
-
-  MediaLayout get mediaLayout;
-  Future<void> setMediaLayout(MediaLayout layout);
+  Map<SocialSite, LinkOpenMode> get siteDefaults;
+  Future<void> setSiteDefaults(Map<SocialSite, LinkOpenMode> defaults);
 
   bool get videoMuted;
   Future<void> setVideoMuted(bool value);

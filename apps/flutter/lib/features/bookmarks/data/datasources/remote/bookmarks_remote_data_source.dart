@@ -159,6 +159,17 @@ class BookmarksRemoteDataSource {
   Future<void> patchBookmark(String id, Map<String, Object?> changes) =>
       _dio.patch<void>('/api/v1/bookmarks/$id', data: changes);
 
+  Future<Map<String, Object?>> editBookmark(
+    String id,
+    Map<String, Object?> changes,
+  ) async {
+    final response = await _dio.patch<Map<String, Object?>>(
+      '/api/v1/bookmarks/$id',
+      data: changes,
+    );
+    return response.data!;
+  }
+
   Future<void> deleteBookmark(String id) =>
       _dio.delete<void>('/api/v1/bookmarks/$id');
 

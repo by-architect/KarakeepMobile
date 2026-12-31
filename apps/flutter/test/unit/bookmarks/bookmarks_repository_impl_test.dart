@@ -85,12 +85,13 @@ void main() {
     final file = File('${Directory.systemTemp.path}/linkstow-test.jpg')
       ..writeAsBytesSync([0xff, 0xd8, 0xff]);
     addTearDown(file.deleteSync);
-    await r.createImage(file.path, 'cat.jpg');
+    await r.createAsset(file.path, 'cat.jpg', AssetKind.image);
 
-    expect(
-      adapter.requests.map((o) => '${o.method} ${o.uri.path}'),
-      ['POST /api/v1/bookmarks', 'POST /api/v1/assets', 'POST /api/v1/bookmarks'],
-    );
+    expect(adapter.requests.map((o) => '${o.method} ${o.uri.path}'), [
+      'POST /api/v1/bookmarks',
+      'POST /api/v1/assets',
+      'POST /api/v1/bookmarks',
+    ]);
     expect(adapter.requests[0].data, {
       'type': 'link',
       'url': 'https://example.org',
@@ -98,6 +99,17 @@ void main() {
     });
     expect(adapter.requests[2].data, containsPair('assetId', 'as1'));
     expect(adapter.requests[2].data, containsPair('assetType', 'image'));
+  });
+
+  test('edits just the changed fields and reads the saved bookmark', () async {
+    final r = repo({
+      'PATCH /api/v1/bookmarks/b': (o) =>
+          (status: 200, body: {...bookmarkJson('b'), 'note': 'Updated'}),
+    });
+    final b = await r.editBookmark('b', title: '', note: 'Updated');
+    expect(adapter.requests.single.data, {'title': null, 'note': 'Updated'});
+    expect(b.note, 'Updated');
+    expect(b.url, 'https://www.example.com/b');
   });
 
   test('patches a list in place and explicitly clears the parent', () async {

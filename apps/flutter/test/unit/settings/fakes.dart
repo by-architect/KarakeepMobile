@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/misc.dart';
 import 'package:linkstow/core/downloads/download_preferences.dart';
+import 'package:linkstow/features/bookmarks/domain/social_post.dart';
 import 'package:linkstow/features/settings/domain/settings_repository.dart';
 import 'package:linkstow/features/settings/settings_providers.dart';
 
@@ -7,9 +8,10 @@ class InMemorySettings implements SettingsRepository {
   @override
   LinkOpenMode linkOpenMode = LinkOpenMode.inAppBrowser;
   @override
-  ViewerMode viewerMode = ViewerMode.browser;
+  Map<SocialSite, LinkOpenMode> siteDefaults = {};
   @override
-  MediaLayout mediaLayout = MediaLayout.reels;
+  Future<void> setSiteDefaults(Map<SocialSite, LinkOpenMode> defaults) async =>
+      siteDefaults = defaults;
   @override
   bool videoMuted = false;
   @override
@@ -36,10 +38,6 @@ class InMemorySettings implements SettingsRepository {
 
   @override
   Future<void> setLinkOpenMode(LinkOpenMode mode) async => linkOpenMode = mode;
-  @override
-  Future<void> setViewerMode(ViewerMode mode) async => viewerMode = mode;
-  @override
-  Future<void> setMediaLayout(MediaLayout layout) async => mediaLayout = layout;
   @override
   Future<void> setVideoMuted(bool value) async => videoMuted = value;
   @override

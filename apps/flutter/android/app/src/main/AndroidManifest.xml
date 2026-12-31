@@ -28,6 +28,45 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- Handle inbound links alongside shares, after sign-in. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false"/>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="text/*"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="application/pdf"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https"/>
+                <data android:scheme="http"/>
+                <data android:host="instagram.com"/>
+                <data android:host="*.instagram.com"/>
+                <data android:host="instagr.am"/>
+                <data android:host="*.instagr.am"/>
+                <data android:host="facebook.com"/>
+                <data android:host="*.facebook.com"/>
+                <data android:host="fb.com"/>
+                <data android:host="*.fb.com"/>
+                <data android:host="fb.watch"/>
+                <data android:host="*.fb.watch"/>
+                <data android:host="fb.me"/>
+                <data android:host="*.fb.me"/>
+                <data android:host="youtube.com"/>
+                <data android:host="*.youtube.com"/>
+                <data android:host="youtu.be"/>
+                <data android:host="*.youtu.be"/>
+                <data android:host="youtube-nocookie.com"/>
+                <data android:host="*.youtube-nocookie.com"/>
+                <data android:host="reddit.com"/>
+                <data android:host="*.reddit.com"/>
+                <data android:host="redd.it"/>
+                <data android:host="*.redd.it"/>
+            </intent-filter>
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

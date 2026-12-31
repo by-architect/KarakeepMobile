@@ -22,13 +22,18 @@ class SearchViewModel extends Notifier<SearchState> with BookmarkFeedHost {
 
   Timer? _debounce;
   var _generation = 0;
+  late final HomeFeedViewModel _home;
+  late final BookmarkScope _homeScope;
+  final _homeSlots = <String, int>{};
 
   BookmarksRepository get _repo => ref.read(bookmarksRepositoryProvider);
 
   @override
   SearchState build() {
     ref.onDispose(() => _debounce?.cancel());
+    _home = ref.read(homeFeedViewModelProvider.notifier);
     final home = ref.read(homeFeedViewModelProvider);
+    _homeScope = home.scope;
     return SearchState(
       within: home.scope is AllScope ? null : home.scope,
       includeArchived: home.showArchived,
@@ -57,10 +62,52 @@ class SearchViewModel extends Notifier<SearchState> with BookmarkFeedHost {
 
   @override
   bool keeps(Bookmark bookmark) => belongsInFeed(
-        bookmark,
-        state.within,
-        includeArchived: state.includeArchived,
-      );
+    bookmark,
+    state.within,
+    includeArchived: state.includeArchived,
+  );
+
+  // Search and home can have different filters. Update only the matching
+  // loaded home cards, remembering their place for an Undo after Back.
+  void _rememberHome(String id) {
+    final index = _home.indexOf(id);
+    if (index >= 0) _homeSlots[id] = index;
+  }
+
+  @override
+  void applyChange(Bookmark bookmark) {
+    if (_home.isActive) {
+      _rememberHome(bookmark.id);
+      _home.applyChange(bookmark);
+    }
+    if (!isActive) return;
+    if (keeps(bookmark)) {
+      super.applyChange(bookmark);
+    } else {
+      super.remove(bookmark.id);
+    }
+  }
+
+  @override
+  void remove(String id) {
+    if (_home.isActive) {
+      _rememberHome(id);
+      _home.remove(id);
+    }
+    super.remove(id);
+  }
+
+  @override
+  void restore(Bookmark bookmark, int index) {
+    final slot = _homeSlots.remove(bookmark.id);
+    if (_home.isActive &&
+        slot != null &&
+        _home.scope == _homeScope &&
+        _home.keeps(bookmark)) {
+      _home.restore(bookmark, slot);
+    }
+    super.restore(bookmark, index);
+  }
 
   // ── Query ─────────────────────────────────────────────────────────────
 

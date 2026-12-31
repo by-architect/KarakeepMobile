@@ -113,7 +113,8 @@ Future<void> showAddBookmarkSheet(
     case _Kind.image:
       final file = await ref.read(imagePickProvider)();
       if (file != null) {
-        make = (repo) => repo.createImage(file.path, file.name);
+        make = (repo) =>
+            repo.createAsset(file.path, file.name, AssetKind.image);
       }
   }
   if ((make == null && url == null) || !context.mounted) return;

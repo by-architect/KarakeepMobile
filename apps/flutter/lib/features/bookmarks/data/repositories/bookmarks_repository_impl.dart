@@ -318,40 +318,58 @@ class BookmarksRepositoryImpl implements BookmarksRepository {
 
   @override
   Future<Bookmark> createLink(String url) => _write(
-        () async => BookmarkJson.bookmark(
-          await _remote.createBookmark({
-            'type': 'link',
-            'url': url.trim(),
-            'source': 'mobile',
-          }),
-        ),
-      );
+    () async => BookmarkJson.bookmark(
+      await _remote.createBookmark({
+        'type': 'link',
+        'url': url.trim(),
+        'source': 'mobile',
+      }),
+    ),
+  );
 
   @override
   Future<Bookmark> createNote(String text) => _write(
-        () async => BookmarkJson.bookmark(
-          await _remote.createBookmark({
-            'type': 'text',
-            'text': text,
-            'source': 'mobile',
-          }),
-        ),
-      );
+    () async => BookmarkJson.bookmark(
+      await _remote.createBookmark({
+        'type': 'text',
+        'text': text,
+        'source': 'mobile',
+      }),
+    ),
+  );
 
   @override
-  Future<Bookmark> createImage(String path, String fileName) =>
+  Future<Bookmark> createAsset(String path, String fileName, AssetKind kind) =>
       _write(() async {
         final assetId = await _remote.uploadAsset(path, fileName);
         return BookmarkJson.bookmark(
           await _remote.createBookmark({
             'type': 'asset',
-            'assetType': 'image',
+            'assetType': kind.name,
             'assetId': assetId,
             'fileName': fileName,
             'source': 'mobile',
           }),
         );
       });
+
+  @override
+  Future<Bookmark> editBookmark(
+    String id, {
+    String? title,
+    String? note,
+    String? url,
+    String? text,
+  }) => _write(
+    () async => BookmarkJson.bookmark(
+      await _remote.editBookmark(id, {
+        if (title != null) 'title': title.isEmpty ? null : title,
+        'note': ?note,
+        'url': ?url,
+        'text': ?text,
+      }),
+    ),
+  );
 
   @override
   Future<void> setFavourited(String id, bool value) =>

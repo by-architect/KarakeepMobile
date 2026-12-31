@@ -4,14 +4,14 @@ import '../../../core/downloads/download_preferences.dart';
 import '../../../core/downloads/download_storage.dart';
 import '../../auth/presentation/viewmodels/session_controller.dart';
 import '../../bookmarks/bookmarks_providers.dart';
+import '../../bookmarks/domain/social_post.dart';
 import '../domain/settings_repository.dart';
 import '../settings_providers.dart';
 
 class SettingsState {
   const SettingsState({
     required this.linkOpenMode,
-    required this.viewerMode,
-    required this.mediaLayout,
+    required this.siteDefaults,
     required this.videoMuted,
     required this.autoArchiveReels,
     required this.orientation,
@@ -23,8 +23,10 @@ class SettingsState {
   });
 
   final LinkOpenMode linkOpenMode;
-  final ViewerMode viewerMode;
-  final MediaLayout mediaLayout;
+  final Map<SocialSite, LinkOpenMode> siteDefaults;
+
+  LinkOpenMode modeFor(String url) =>
+      siteDefaults[SocialSite.fromUrl(url)] ?? linkOpenMode;
   final bool videoMuted;
   final bool autoArchiveReels;
   final OrientationMode orientation;
@@ -36,8 +38,7 @@ class SettingsState {
 
   SettingsState copyWith({
     LinkOpenMode? linkOpenMode,
-    ViewerMode? viewerMode,
-    MediaLayout? mediaLayout,
+    Map<SocialSite, LinkOpenMode>? siteDefaults,
     bool? videoMuted,
     bool? autoArchiveReels,
     OrientationMode? orientation,
@@ -48,8 +49,7 @@ class SettingsState {
     bool? clearingCache,
   }) => SettingsState(
     linkOpenMode: linkOpenMode ?? this.linkOpenMode,
-    viewerMode: viewerMode ?? this.viewerMode,
-    mediaLayout: mediaLayout ?? this.mediaLayout,
+    siteDefaults: siteDefaults ?? this.siteDefaults,
     videoMuted: videoMuted ?? this.videoMuted,
     autoArchiveReels: autoArchiveReels ?? this.autoArchiveReels,
     orientation: orientation ?? this.orientation,
@@ -73,8 +73,7 @@ class SettingsViewModel extends Notifier<SettingsState> {
     final repo = ref.watch(settingsRepositoryProvider);
     return SettingsState(
       linkOpenMode: repo.linkOpenMode,
-      viewerMode: repo.viewerMode,
-      mediaLayout: repo.mediaLayout,
+      siteDefaults: repo.siteDefaults,
       videoMuted: repo.videoMuted,
       autoArchiveReels: repo.autoArchiveReels,
       orientation: repo.orientation,
@@ -90,14 +89,15 @@ class SettingsViewModel extends Notifier<SettingsState> {
     await _repo.setLinkOpenMode(mode);
   }
 
-  Future<void> setViewerMode(ViewerMode mode) async {
-    state = state.copyWith(viewerMode: mode);
-    await _repo.setViewerMode(mode);
-  }
-
-  Future<void> setMediaLayout(MediaLayout layout) async {
-    state = state.copyWith(mediaLayout: layout);
-    await _repo.setMediaLayout(layout);
+  Future<void> setSiteDefault(SocialSite site, LinkOpenMode? value) async {
+    final next = {...state.siteDefaults};
+    if (value == null) {
+      next.remove(site);
+    } else {
+      next[site] = value;
+    }
+    state = state.copyWith(siteDefaults: next);
+    await _repo.setSiteDefaults(next);
   }
 
   Future<void> setVideoMuted(bool value) async {

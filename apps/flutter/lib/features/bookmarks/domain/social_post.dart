@@ -1,6 +1,27 @@
 import 'media_link.dart';
 
-enum SocialSite { reddit, facebook, instagram, youtube }
+enum SocialSite {
+  reddit('Reddit', ['reddit.com', 'redd.it']),
+  facebook('Facebook', ['facebook.com', 'fb.com', 'fb.watch', 'fb.me']),
+  instagram('Instagram', ['instagram.com', 'instagr.am']),
+  youtube('YouTube', ['youtube.com', 'youtu.be', 'youtube-nocookie.com']);
+
+  const SocialSite(this.label, this.domains);
+  final String label;
+  final List<String> domains;
+
+  static SocialSite? fromUrl(String url) {
+    final host = webUri(url)?.host;
+    if (host == null) return null;
+    return values
+        .where(
+          (site) => site.domains.any(
+            (domain) => host == domain || host.endsWith('.$domain'),
+          ),
+        )
+        .firstOrNull;
+  }
+}
 
 /// Only check public post addresses. Never probe arbitrary bookmark hosts,
 /// media files, profiles, player embeds or links to individual comments.

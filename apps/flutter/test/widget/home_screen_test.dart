@@ -13,6 +13,7 @@ import 'package:linkstow/features/bookmarks/domain/entities/bookmark.dart';
 import 'package:linkstow/features/bookmarks/domain/entities/sort_order.dart';
 import 'package:linkstow/features/bookmarks/domain/social_post.dart';
 import 'package:linkstow/features/bookmarks/presentation/widgets/add_bookmark.dart';
+import 'package:linkstow/features/bookmarks/presentation/widgets/incoming_bookmarks.dart';
 import 'package:linkstow/features/settings/domain/settings_repository.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -97,6 +98,227 @@ void main() {
     settings = InMemorySettings();
     cleaner = FakeCacheCleaner();
   });
+
+  Future<void> selectTwo(WidgetTester tester) async {
+    await tester.longPress(find.text('Article a'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 selected'), findsOneWidget);
+    await tester.tap(find.text('Article c'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 selected'), findsOneWidget);
+    expect(find.byKey(const ValueKey('swipe-a')), findsNothing);
+  }
+
+  testWidgets('bulk archive has one Undo and keeps already archived items', (
+    tester,
+  ) async {
+    prefs.showArchived = true;
+    await pumpSignedIn(tester);
+    await tester.longPress(find.text('Article a'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Select all loaded'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 selected'), findsOneWidget);
+    await tester.tap(find.byTooltip('Archive'));
+    await tester.pumpAndSettle();
+    expect(bookmarks.items['all']!.every((b) => b.archived), isTrue);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(bookmarks.items['all']!.map((b) => b.archived), [
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  testWidgets('search updates matching home cards and Undo works after Back', (
+    tester,
+  ) async {
+    bookmarks.searchResults['articles -is:archived'] = [
+      link('c'),
+      link('a', favourited: true),
+    ];
+    await pumpSignedIn(tester);
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'articles');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await selectTwo(tester);
+    await tester.tap(find.byTooltip('Archive'));
+    await tester.pumpAndSettle();
+    expect(find.text('No matches'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('No bookmarks yet'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('Article a')).dy,
+      lessThan(tester.getTopLeft(find.text('Article c')).dy),
+    );
+    expect(bookmarks.items['all']!.map((b) => b.archived), [
+      false,
+      true,
+      false,
+    ]);
+  });
+
+  testWidgets('bulk favorite and Undo preserve previously starred bookmarks', (
+    tester,
+  ) async {
+    await pumpSignedIn(tester);
+    await selectTwo(tester);
+    await tester.tap(find.byTooltip('Favorite'));
+    await tester.pumpAndSettle();
+    expect(bookmarks.items['all']!.last.favourited, isTrue);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(bookmarks.items['all']!.map((b) => b.favourited), [
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  testWidgets('bulk delete confirms once and undo restores the same order', (
+    tester,
+  ) async {
+    await pumpSignedIn(tester);
+    await selectTwo(tester);
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete 2 bookmarks?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('No bookmarks yet'), findsOneWidget);
+    expect(bookmarks.deleted, isEmpty);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('Article a')).dy,
+      lessThan(tester.getTopLeft(find.text('Article c')).dy),
+    );
+    expect(bookmarks.deleted, isEmpty);
+    await selectTwo(tester);
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(bookmarks.deleted, ['a', 'c']);
+  });
+
+  testWidgets('bulk changes leave failed rows selected for retry', (
+    tester,
+  ) async {
+    bookmarks.failing.add('c');
+    await pumpSignedIn(tester);
+    await selectTwo(tester);
+    await tester.tap(find.byTooltip('Archive'));
+    await tester.pumpAndSettle();
+    expect(find.text('Article a'), findsNothing);
+    expect(find.text('Article c'), findsOneWidget);
+    expect(find.text('1 selected'), findsOneWidget);
+    expect(find.textContaining('1 failed'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Search'), findsOneWidget);
+  });
+
+  testWidgets('add a selection to a manual list and tag both bookmarks', (
+    tester,
+  ) async {
+    await pumpSignedIn(tester);
+    await selectTwo(tester);
+    await tester.tap(find.byTooltip('Add to list'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('📚  Reading'));
+    await tester.pumpAndSettle();
+    expect(bookmarks.listMembership, {
+      'a': {'L1'},
+      'c': {'L1'},
+    });
+    await selectTwo(tester);
+    await tester.tap(find.byTooltip('Add tag'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '#weekend');
+    await tester.tap(find.widgetWithText(TextButton, 'Add'));
+    await tester.pumpAndSettle();
+    expect(find.text('#weekend'), findsNWidgets(2));
+  });
+
+  testWidgets('edit bookmark validates the URL and updates the card', (
+    tester,
+  ) async {
+    await pumpSignedIn(tester);
+    await tester.longPress(find.text('Article a'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Edit bookmark'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Title'),
+      'New headline',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Web address'),
+      'wrong',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a complete web address.'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Web address'),
+      'https://example.org/new',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Note'),
+      'Read later',
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('New headline'), findsOneWidget);
+    expect(bookmarks.items['all']!.first.note, 'Read later');
+    expect(bookmarks.items['all']!.first.favourited, isTrue);
+    expect(bookmarks.items['all']!.first.url, 'https://example.org/new');
+  });
+
+  test('shared captions extract links and ignore repeated ones', () {
+    expect(
+      sharedLinks(
+        'See (https://example.org/a), https://example.org/a and https://b.example/x?y=2.',
+      ),
+      ['https://example.org/a', 'https://b.example/x?y=2'],
+    );
+    expect(sharedLinks('a note without links'), isEmpty);
+    expect(sharedLinks('content://files/x'), isEmpty);
+  });
+
+  testWidgets(
+    'a share waits for confirmation and can save a note instead of its link',
+    (tester) async {
+      await pumpSignedIn(tester);
+      const text = 'A note with https://example.org/page';
+      void review() => showDialog<String>(
+        context: tester.element(find.text('Article a')),
+        builder: (_) => const ShareReview(text: text, files: []),
+      );
+      review();
+      await tester.pumpAndSettle();
+      expect(bookmarks.created, isEmpty);
+      await tester.tap(find.text('Save entire text as a note'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect((bookmarks.created.single.content as TextContent).text, text);
+      review();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(bookmarks.created.last.url, 'https://example.org/page');
+    },
+  );
 
   testWidgets('drawer lists scopes with unarchived / total', (tester) async {
     await pumpSignedIn(tester);
@@ -942,7 +1164,6 @@ void main() {
     await tester.scrollUntilVisible(orientation, 240);
     await Scrollable.ensureVisible(tester.element(orientation), alignment: .5);
     await tester.pumpAndSettle();
-    expect(settings.mediaLayout, MediaLayout.reels);
     expect(settings.autoArchiveReels, isFalse);
     await tester.tap(find.text('Auto-archive seen reels'));
     await tester.pumpAndSettle();
@@ -956,14 +1177,10 @@ void main() {
       'DeviceOrientation.landscapeRight',
     ]);
     await tester.tap(find.text('System'));
-    await tester.tap(find.text('Reels mode'));
     await tester.pumpAndSettle();
     expect(settings.orientation, OrientationMode.system);
     expect(rotations.last, isEmpty);
-    expect(settings.mediaLayout, MediaLayout.automatic);
-    await tester.tap(find.text('Reels mode'));
     await tester.pumpAndSettle();
-    expect(settings.mediaLayout, MediaLayout.reels);
   });
 
   testWidgets('downloads can ask, reuse a chosen folder, or forget it', (
@@ -1024,6 +1241,42 @@ void main() {
     expect(settings.downloads.askEveryTime, isTrue);
   });
 
+  testWidgets(
+    'choose a default app for just one website and clear the choice',
+    (tester) async {
+      await pumpSignedIn(tester);
+      await openDrawer(tester);
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('App defaults by website'),
+        160,
+      );
+      await tester.tap(find.text('App defaults by website'));
+      await tester.pumpAndSettle();
+      final instagram = find.widgetWithText(ListTile, 'Instagram');
+      await tester.ensureVisible(instagram);
+      await tester.pumpAndSettle();
+      final menu = find.descendant(
+        of: instagram,
+        matching: find.byType(DropdownButton<LinkOpenMode?>),
+      );
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Default app').last);
+      await tester.pumpAndSettle();
+      expect(settings.siteDefaults, {
+        SocialSite.instagram: LinkOpenMode.externalBrowser,
+      });
+      expect(settings.linkOpenMode, LinkOpenMode.inAppBrowser);
+      await tester.tap(menu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use general setting').last);
+      await tester.pumpAndSettle();
+      expect(settings.siteDefaults, isEmpty);
+    },
+  );
+
   testWidgets('settings drive the feed filter and are saved', (tester) async {
     await pumpSignedIn(tester);
     await openDrawer(tester);
@@ -1036,7 +1289,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(prefs.showArchived, isTrue);
 
-    await tester.tap(find.text('Browser app'));
+    await tester.tap(find.text('Default app'));
     await tester.pumpAndSettle();
     expect(settings.linkOpenMode, LinkOpenMode.externalBrowser);
 

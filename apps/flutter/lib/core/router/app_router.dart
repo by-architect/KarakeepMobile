@@ -8,6 +8,7 @@ import '../../features/bookmarks/presentation/feed_host.dart';
 import '../../features/bookmarks/presentation/screens/bookmark_viewer_screen.dart';
 import '../../features/bookmarks/presentation/screens/bookmarks_home_screen.dart';
 import '../../features/bookmarks/presentation/screens/search_screen.dart';
+import '../../features/bookmarks/presentation/widgets/incoming_bookmarks.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 
 abstract final class Routes {
@@ -47,7 +48,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: Routes.login, builder: (_, _) => const LoginScreen()),
       GoRoute(
         path: Routes.home,
-        builder: (_, _) => const BookmarksHomeScreen(),
+        builder: (_, _) =>
+            const IncomingBookmarks(child: BookmarksHomeScreen()),
         routes: [
           GoRoute(path: 'search', builder: (_, _) => const SearchScreen()),
           GoRoute(path: 'settings', builder: (_, _) => const SettingsScreen()),

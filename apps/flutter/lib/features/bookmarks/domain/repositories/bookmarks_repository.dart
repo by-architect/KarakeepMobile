@@ -104,8 +104,17 @@ abstract interface class BookmarksRepository {
   /// Save a note.
   Future<Bookmark> createNote(String text);
 
-  /// Upload a picture from the phone ([path]) and save it.
-  Future<Bookmark> createImage(String path, String fileName);
+  /// Upload an image or PDF from the phone.
+  Future<Bookmark> createAsset(String path, String fileName, AssetKind kind);
+
+  /// Only supplied fields are changed. An empty title clears the override.
+  Future<Bookmark> editBookmark(
+    String id, {
+    String? title,
+    String? note,
+    String? url,
+    String? text,
+  });
 
   Future<void> setFavourited(String id, bool value);
   Future<void> setArchived(String id, bool value);
